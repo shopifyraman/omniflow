@@ -12,10 +12,11 @@ interface HeaderProps {
   currentView: string;
   setCurrentView: (view: string) => void;
   onQuickCreate: () => void;
+  onOpenCreateUserModal?: () => void;
   onOpenAuthModal: () => void;
 }
 
-export default function Header({ currentView, setCurrentView, onQuickCreate, onOpenAuthModal }: HeaderProps) {
+export default function Header({ currentView, setCurrentView, onQuickCreate, onOpenCreateUserModal, onOpenAuthModal }: HeaderProps) {
   const { 
     theme, toggleTheme, activeRole, activeUser, notifications, markNotificationRead, markAllNotificationsRead, logout, settings, toggleGoogleConnection 
   } = useStore();
@@ -41,7 +42,7 @@ export default function Header({ currentView, setCurrentView, onQuickCreate, onO
         <div className="relative w-64 hidden md:block">
           <input
             type="text"
-            placeholder="Search clients, posts, tasks, media..."
+            placeholder="Search posts, clients, users..."
             className="w-full bg-gray-50 dark:bg-gray-800/80 text-xs px-3.5 py-2 pl-9 rounded-xl border border-[var(--border)] outline-none focus:border-indigo-500 text-gray-800 dark:text-gray-200 transition-all"
           />
           <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
@@ -51,13 +52,24 @@ export default function Header({ currentView, setCurrentView, onQuickCreate, onO
       {/* Right Actions & User Menu */}
       <div className="flex items-center gap-3">
         
+        {/* User Creation Option Button */}
+        {onOpenCreateUserModal && (
+          <button 
+            onClick={onOpenCreateUserModal}
+            className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-all shadow-sm shadow-emerald-600/30 active:scale-95"
+          >
+            <User className="w-4 h-4" />
+            <span>+ Create User</span>
+          </button>
+        )}
+
         {/* Quick Post Create */}
         <button 
           onClick={onQuickCreate}
           className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition-all shadow-sm shadow-indigo-600/30 active:scale-95"
         >
           <Plus className="w-4 h-4" />
-          <span>New Post</span>
+          <span>+ New Post</span>
         </button>
 
         {/* Theme Toggle */}

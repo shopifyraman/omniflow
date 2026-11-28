@@ -194,10 +194,10 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                 <label className="block font-bold text-gray-700 dark:text-gray-300 mb-1">Assigned Platform Role</label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
-                    { id: 'super_admin', label: 'Super Admin', desc: 'Full System' },
+                    { id: 'employee', label: 'Employee', desc: 'Post Creator / Team' },
+                    { id: 'client', label: 'Customer / Client', desc: 'Post Approval Portal' },
                     { id: 'admin', label: 'Agency Admin', desc: 'Agency Manager' },
-                    { id: 'employee', label: 'Employee', desc: 'Creator / Team' },
-                    { id: 'client', label: 'Client', desc: 'Client Portal' }
+                    { id: 'super_admin', label: 'Super Admin', desc: 'Full System' }
                   ].map(r => {
                     const isSelected = selectedRole === r.id;
                     const isDisabled = activeRole === 'admin' && r.id === 'super_admin';

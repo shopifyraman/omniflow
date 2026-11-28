@@ -20,6 +20,7 @@ import AnalyticsReportsView from '../components/AnalyticsReportsView';
 import IntegrationsView from '../components/IntegrationsView';
 import SecurityAuditView from '../components/SecurityAuditView';
 import SettingsProfileView from '../components/SettingsProfileView';
+import CreateUserModal from '../components/CreateUserModal';
 
 import { Sparkles, Plus, X, Image, Wand2 } from 'lucide-react';
 
@@ -30,6 +31,7 @@ export default function Home() {
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showCreateUserModal, setShowCreateUserModal] = useState(false);
 
   // Quick Post Modal State
   const [showQuickCreateModal, setShowQuickCreateModal] = useState(false);
@@ -118,11 +120,12 @@ export default function Home() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
         
-        {/* Sticky Header with 13-Item User Profile Dropdown & Search */}
+        {/* Sticky Header with User Profile Dropdown & Actions */}
         <Header 
           currentView={currentView} 
           setCurrentView={setCurrentView}
           onQuickCreate={() => setShowQuickCreateModal(true)}
+          onOpenCreateUserModal={() => setShowCreateUserModal(true)}
           onOpenAuthModal={() => setShowAuthModal(true)}
         />
 
@@ -133,6 +136,7 @@ export default function Home() {
               setCurrentView={setCurrentView} 
               setSelectedPost={setSelectedPost}
               onQuickCreate={() => setShowQuickCreateModal(true)}
+              onOpenCreateUserModal={() => setShowCreateUserModal(true)}
             />
           )}
 
@@ -181,6 +185,12 @@ export default function Home() {
         </main>
 
       </div>
+
+      {/* User Creation Modal */}
+      <CreateUserModal 
+        isOpen={showCreateUserModal}
+        onClose={() => setShowCreateUserModal(false)}
+      />
 
       {/* Security & Authentication Settings Modal */}
       <AuthModal 

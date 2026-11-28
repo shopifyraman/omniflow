@@ -65,13 +65,13 @@ export default function UserManagementView() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-3xl bg-[var(--card)] border border-[var(--border)] shadow-sm">
         <div>
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
-              Administration Module
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+              User Creation &amp; Management
             </span>
             <span className="text-xs text-gray-400 font-semibold">• {users.length} Registered Accounts</span>
           </div>
-          <h1 className="text-xl font-black text-gray-900 dark:text-white mt-1">User Management & Account Provisioning</h1>
-          <p className="text-xs text-gray-500">Manage user accounts, invitations, RBAC permissions, status badges & login history</p>
+          <h1 className="text-xl font-black text-gray-900 dark:text-white mt-1">User Creation &amp; Account Provisioning</h1>
+          <p className="text-xs text-gray-500">Create &amp; manage Employee and Customer (Client) accounts with full permissions</p>
         </div>
 
         {/* Action Controls */}
@@ -85,10 +85,10 @@ export default function UserManagementView() {
           </button>
           <button
             onClick={() => setShowCreateModal(true)}
-            className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-600/30 transition-all flex items-center gap-1.5 active:scale-95"
+            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/30 transition-all flex items-center gap-1.5 active:scale-95"
           >
             <UserPlus className="w-4 h-4" />
-            <span>Create New User</span>
+            <span>+ Create New User</span>
           </button>
         </div>
       </div>

@@ -11,15 +11,16 @@ interface DashboardViewProps {
   setCurrentView: (view: string) => void;
   setSelectedPost: (post: Post) => void;
   onQuickCreate: () => void;
+  onOpenCreateUserModal?: () => void;
 }
 
-export default function DashboardView({ setCurrentView, setSelectedPost, onQuickCreate }: DashboardViewProps) {
-  const { activeRole, activeUser, clients, employees, posts, tasks, projects, updatePostStatus } = useStore();
+export default function DashboardView({ setCurrentView, setSelectedPost, onQuickCreate, onOpenCreateUserModal }: DashboardViewProps) {
+  const { activeRole, activeUser, clients, employees, posts, users, updatePostStatus } = useStore();
 
   const totalClients = clients.length;
   const pendingApprovals = posts.filter(p => p.status === 'Client Review' || p.status === 'Sent to Client').length;
   const approvedPosts = posts.filter(p => p.status === 'Approved' || p.status === 'Scheduled' || p.status === 'Published').length;
-  const totalPosts = posts.length;
+  const totalUsers = users.length;
 
   return (
     <div className="space-y-6 pb-12 animate-in fade-in duration-300">
@@ -33,24 +34,30 @@ export default function DashboardView({ setCurrentView, setSelectedPost, onQuick
             <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-white font-mono text-[10px] uppercase font-extrabold tracking-wider">
               {activeRole.replace('_', ' ')} Dashboard
             </span>
-            <span className="text-xs text-indigo-200">• OmniFlow SaaS v2.6</span>
+            <span className="text-xs text-indigo-200">• OmniFlow Simplified Flow</span>
           </div>
           <h1 className="text-2xl font-black tracking-tight">Welcome back, {activeUser.name}!</h1>
           <p className="text-xs text-indigo-100 max-w-xl">
-            {activeRole === 'super_admin' && 'Enterprise tenant overview: Manage all agency operations, clients, employees, billing & platform settings.'}
-            {activeRole === 'admin' && 'Agency Manager workspace: Oversee team performance, client project milestones and approval pipelines.'}
-            {activeRole === 'employee' && 'Creator Workspace: Manage assigned clients, draft posts, upload media assets and track daily tasks.'}
-            {activeRole === 'client' && 'Client Portal: Review pending social media posts, inspect versions, leave comments and approve content.'}
+            Streamlined Employee &amp; Customer post arrival workflow. Employees create posts, Customers review &amp; approve, and admins can create users instantly.
           </p>
         </div>
 
-        <div className="z-10 flex items-center gap-3">
+        <div className="z-10 flex flex-wrap items-center gap-3">
+          {onOpenCreateUserModal && (
+            <button
+              onClick={onOpenCreateUserModal}
+              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-lg transition-all flex items-center gap-2 active:scale-95"
+            >
+              <Users className="w-4 h-4" />
+              <span>+ Create User</span>
+            </button>
+          )}
           <button
             onClick={onQuickCreate}
             className="px-4 py-2.5 bg-white hover:bg-indigo-50 text-indigo-900 font-bold text-xs rounded-xl shadow-lg transition-all flex items-center gap-2 active:scale-95"
           >
             <Plus className="w-4 h-4 text-indigo-600" />
-            <span>Create New Post</span>
+            <span>+ Create Post</span>
           </button>
           <button
             onClick={() => setCurrentView('approval-center')}
