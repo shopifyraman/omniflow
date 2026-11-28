@@ -15,7 +15,7 @@ interface DashboardViewProps {
 }
 
 export default function DashboardView({ setCurrentView, setSelectedPost, onQuickCreate, onOpenCreateUserModal }: DashboardViewProps) {
-  const { activeRole, activeUser, clients, employees, posts, users, updatePostStatus } = useStore();
+  const { activeRole, activeUser, clients, employees, posts, projects, tasks, users, updatePostStatus } = useStore();
 
   const totalClients = clients.length;
   const pendingApprovals = posts.filter(p => p.status === 'Client Review' || p.status === 'Sent to Client').length;
