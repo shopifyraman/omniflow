@@ -1,0 +1,115 @@
+import mongoose, { Schema, models, model } from 'mongoose';
+
+const UserSchema = new Schema(
+  {
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    passwordHash: { type: String, required: true },
+  },
+  { timestamps: true },
+);
+
+const MemberSubSchema = new Schema(
+  {
+    userId: { type: String, required: true },
+    name: { type: String, required: true },
+    title: { type: String, default: 'Team' },
+    color: { type: String, default: '#7C3AED' },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: false },
+);
+
+const WorkspaceSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    joinCode: { type: String, required: true, unique: true, uppercase: true, trim: true },
+    members: { type: [MemberSubSchema], default: [] },
+  },
+  { timestamps: true },
+);
+
+const BrandSchema = new Schema(
+  {
+    workspaceId: { type: String, required: true, index: true },
+    name: { type: String, required: true, trim: true },
+    color: { type: String, required: true },
+    tagline: { type: String, default: '' },
+  },
+  { timestamps: true },
+);
+
+const DecisionSubSchema = new Schema(
+  {
+    kind: { type: String, enum: ['approved', 'changes', 'rejected'], required: true },
+    by: { type: String, required: true },
+    at: { type: Date, default: Date.now },
+    note: { type: String },
+  },
+  { _id: false },
+);
+
+const VersionSubSchema = new Schema({
+  n: { type: Number, required: true },
+  kind: { type: String, enum: ['image', 'video'], required: true },
+  src: { type: String, required: true },
+  fileName: { type: String },
+  note: { type: String, default: '' },
+  by: { type: String, default: '' },
+  createdAt: { type: Date, default: Date.now },
+  decision: { type: DecisionSubSchema, default: undefined },
+});
+
+const AssetSchema = new Schema(
+  {
+    workspaceId: { type: String, required: true, index: true },
+    brandId: { type: String, required: true },
+    title: { type: String, required: true, trim: true },
+    format: { type: String, required: true },
+    channel: { type: String, required: true },
+    caption: { type: String, default: '' },
+    status: { type: String, enum: ['in_review', 'changes', 'approved', 'rejected'], default: 'in_review' },
+    due: { type: String, default: '' },
+    ownerId: { type: String, required: true },
+    shareToken: { type: String, unique: true, sparse: true },
+    versions: { type: [VersionSubSchema], default: [] },
+  },
+  { timestamps: true },
+);
+
+const CommentSchema = new Schema(
+  {
+    workspaceId: { type: String, required: true, index: true },
+    assetId: { type: String, required: true, index: true },
+    versionId: { type: String, required: true },
+    authorId: { type: String, default: null },
+    authorName: { type: String, required: true },
+    isClient: { type: Boolean, default: false },
+    body: { type: String, required: true },
+    pinX: { type: Number, default: null },
+    pinY: { type: Number, default: null },
+    timeSec: { type: Number, default: null },
+    parentId: { type: String, default: null },
+    isFix: { type: Boolean, default: false },
+    done: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+);
+
+const EventSchema = new Schema(
+  {
+    workspaceId: { type: String, required: true, index: true },
+    assetId: { type: String, required: true },
+    kind: { type: String, required: true },
+    actorId: { type: String, default: null },
+    actorName: { type: String, required: true },
+    body: { type: String, required: true },
+  },
+  { timestamps: true },
+);
+
+export const UserModel = models.User || model('User', UserSchema);
+export const WorkspaceModel = models.Workspace || model('Workspace', WorkspaceSchema);
+export const BrandModel = models.Brand || model('Brand', BrandSchema);
+export const AssetModel = models.Asset || model('Asset', AssetSchema);
+export const CommentModel = models.Comment || model('Comment', CommentSchema);
+export const EventModel = models.Event || model('Event', EventSchema);

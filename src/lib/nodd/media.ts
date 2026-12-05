@@ -1,14 +1,13 @@
 'use client';
 
-import { supabase } from './supabase';
+export const MAX_UPLOAD_MB = 50;
 
-export const MAX_UPLOAD_MB = 50; // Supabase free plan limit per file
-
-/** Uploads to the "media" bucket under the team's folder and returns a public URL. */
-export async function uploadFile(file: File, workspaceId: string): Promise<string> {
-  const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const path = `${workspaceId}/${crypto.randomUUID()}.${ext}`;
-  const { error } = await supabase.storage.from('media').upload(path, file, { contentType: file.type, upsert: false });
-  if (error) throw error;
-  return supabase.storage.from('media').getPublicUrl(path).data.publicUrl;
+/** Uploads a file to the local /api/upload endpoint and returns its public URL. */
+export async function uploadFile(file: File, _workspaceId: string): Promise<string> {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch('/api/upload', { method: 'POST', body: form });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Upload failed');
+  return data.url as string;
 }

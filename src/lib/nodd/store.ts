@@ -1,9 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import type { RealtimeChannel } from '@supabase/supabase-js';
-import { supabase } from './supabase';
-import type { Asset, Brand, Comment, FeedEvent, MediaKind, Person, Pin, Status, Version } from './types';
+import type { Asset, Brand, Comment, FeedEvent, MediaKind, Person, Pin } from './types';
 
 export interface NewVersionInput {
   kind: MediaKind;
@@ -32,7 +30,7 @@ interface State {
   events: FeedEvent[];
   guest: { token: string; name: string } | null;
 
-  init: () => void;
+  init: () => () => void;
   refresh: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string) => Promise<{ needsConfirm: boolean }>;
@@ -63,342 +61,218 @@ interface State {
   loadGuest: (token: string, name?: string) => Promise<void>;
 }
 
-// ---------- row → app shape ----------
-/* eslint-disable @typescript-eslint/no-explicit-any */
-const toPerson = (m: any): Person => ({ id: m.user_id, name: m.name, role: 'team', title: m.title ?? '', color: m.color });
-const toBrand = (b: any): Brand => ({ id: b.id, name: b.name, color: b.color, tagline: b.tagline ?? '' });
-const toVersion = (v: any): Version => ({
-  id: v.id,
-  n: v.n,
-  kind: v.kind,
-  src: v.src,
-  fileName: v.file_name ?? undefined,
-  note: v.note,
-  by: v.by_user ?? '',
-  at: v.created_at,
-  decision: v.decision_kind
-    ? { kind: v.decision_kind, by: `guest:${v.decision_by}`, at: v.decision_at, note: v.decision_note ?? undefined }
-    : undefined,
-});
-const toAsset = (a: any, versions: any[]): Asset => ({
-  id: a.id,
-  title: a.title,
-  brandId: a.brand_id,
-  format: a.format,
-  channel: a.channel,
-  caption: a.caption ?? '',
-  status: a.status as Status,
-  due: a.due ?? '',
-  ownerId: a.owner_id ?? '',
-  shareToken: a.share_token ?? undefined,
-  createdAt: a.created_at,
-  updatedAt: a.updated_at,
-  versions: versions
-    .filter((v) => v.asset_id === a.id)
-    .sort((x, y) => x.n - y.n)
-    .map(toVersion),
-});
-const toComment = (c: any): Comment => ({
-  id: c.id,
-  assetId: c.asset_id,
-  versionId: c.version_id,
-  by: c.author_id ?? `guest:${c.author_name}`,
-  text: c.body,
-  at: c.created_at,
-  pin: c.pin_x != null && c.pin_y != null ? { x: c.pin_x, y: c.pin_y } : undefined,
-  time: c.time_sec ?? undefined,
-  parentId: c.parent_id ?? undefined,
-  isFix: c.is_fix,
-  done: c.done,
-});
-const toEvent = (e: any): FeedEvent => ({
-  id: e.id,
-  assetId: e.asset_id,
-  kind: e.kind,
-  by: e.actor_id ?? `guest:${e.actor_name}`,
-  at: e.created_at,
-  text: e.body,
-});
-/* eslint-enable @typescript-eslint/no-explicit-any */
-
-function must<T>(r: { data: T; error: { message: string } | null }): NonNullable<T> {
-  if (r.error) throw new Error(r.error.message);
-  return r.data as NonNullable<T>;
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data as T;
 }
 
-const BRAND_COLORS = ['#7C3AED', '#059669', '#D97706', '#0891B2', '#BE123C', '#4F46E5', '#C2410C', '#2563EB'];
-
 let started = false;
-let channel: RealtimeChannel | null = null;
-let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
-export const useNodd = create<State>()((set, get) => {
-  const me = () => get().people.find((p) => p.id === get().meId);
+export const useNodd = create<State>()((set, get) => ({
+  phase: 'loading',
+  email: null,
+  meId: null,
+  workspace: null,
+  people: [],
+  brands: [],
+  assets: [],
+  comments: [],
+  events: [],
+  guest: null,
 
-  const log = async (assetId: string, kind: string, body: string) => {
-    await supabase.from('events').insert({ asset_id: assetId, kind, actor_id: get().meId, actor_name: me()?.name ?? 'Team', body });
-  };
-
-  const listen = (workspaceId: string) => {
-    if (channel) supabase.removeChannel(channel);
-    const soon = () => {
-      if (refreshTimer) clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => get().refresh(), 250);
-    };
-    channel = supabase.channel(`ws-${workspaceId}`);
-    for (const table of ['brands', 'assets', 'versions', 'comments', 'events']) {
-      channel.on('postgres_changes', { event: '*', schema: 'public', table, filter: `workspace_id=eq.${workspaceId}` }, soon);
-    }
-    channel.subscribe();
-  };
-
-  return {
-    phase: 'loading',
-    email: null,
-    meId: null,
-    workspace: null,
-    people: [],
-    brands: [],
-    assets: [],
-    comments: [],
-    events: [],
-    guest: null,
-
-    init: () => {
-      if (started) return;
+  init: () => {
+    if (!started) {
       started = true;
-      supabase.auth.onAuthStateChange((event, session) => {
-        if (event === 'SIGNED_OUT' || !session) {
-          if (channel) supabase.removeChannel(channel);
-          channel = null;
-          set({ phase: 'signed_out', meId: null, email: null, workspace: null, people: [], brands: [], assets: [], comments: [], events: [] });
-          return;
-        }
-        if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'USER_UPDATED') {
-          set({ meId: session.user.id, email: session.user.email ?? null });
-          // never await Supabase calls inside this callback
-          setTimeout(() => get().refresh(), 0);
-        }
-      });
-    },
+      void get().refresh();
+    }
+    return () => {};
+  },
 
-    refresh: async () => {
-      const uid = get().meId;
-      if (!uid) return;
-      const mine = must(await supabase.from('members').select('workspace_id').eq('user_id', uid).order('created_at').limit(1));
-      if (!mine.length) {
-        set({ phase: 'no_team' });
-        return;
-      }
-      const ws = mine[0].workspace_id as string;
-      const [w, members, brands, assets, versions, comments, events] = await Promise.all([
-        supabase.from('workspaces').select('*').eq('id', ws).single(),
-        supabase.from('members').select('*').eq('workspace_id', ws).order('created_at'),
-        supabase.from('brands').select('*').eq('workspace_id', ws).order('created_at'),
-        supabase.from('assets').select('*').eq('workspace_id', ws).order('updated_at', { ascending: false }),
-        supabase.from('versions').select('*').eq('workspace_id', ws),
-        supabase.from('comments').select('*').eq('workspace_id', ws).order('created_at'),
-        supabase.from('events').select('*').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(200),
-      ]);
-      const vRows = must(versions);
-      set({
-        phase: 'ready',
-        workspace: { id: ws, name: must(w).name, joinCode: must(w).join_code },
-        people: must(members).map(toPerson),
-        brands: must(brands).map(toBrand),
-        assets: must(assets).map((a) => toAsset(a, vRows)),
-        comments: must(comments).map(toComment),
-        events: must(events).map(toEvent),
-      });
-      if (!channel) listen(ws);
-    },
+  refresh: async () => {
+    const data = await api<{
+      phase: Phase;
+      meId?: string;
+      email?: string;
+      workspace?: Workspace;
+      people?: Person[];
+      brands?: Brand[];
+      assets?: Asset[];
+      comments?: Comment[];
+      events?: FeedEvent[];
+    }>('/api/auth/me');
 
-    signIn: async (email, password) => {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw new Error(error.message);
-    },
+    if (data.phase === 'signed_out') {
+      set({ phase: 'signed_out', meId: null, email: null, workspace: null, people: [], brands: [], assets: [], comments: [], events: [] });
+      return;
+    }
 
-    signUp: async (email, password) => {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: window.location.origin },
-      });
-      if (error) throw new Error(error.message);
-      return { needsConfirm: !data.session };
-    },
+    if (data.phase === 'no_team') {
+      set({ phase: 'no_team', meId: data.meId ?? null, email: data.email ?? null });
+      return;
+    }
 
-    signOut: async () => {
-      await supabase.auth.signOut();
-    },
+    set({
+      phase: 'ready',
+      meId: data.meId ?? null,
+      email: data.email ?? null,
+      workspace: data.workspace ?? null,
+      people: data.people ?? [],
+      brands: data.brands ?? [],
+      assets: data.assets ?? [],
+      comments: data.comments ?? [],
+      events: data.events ?? [],
+    });
+  },
 
-    createTeam: async (teamName, myName) => {
-      must(await supabase.rpc('create_workspace', { p_name: teamName, p_member_name: myName }));
-      await get().refresh();
-    },
+  signIn: async (email, password) => {
+    await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    await get().refresh();
+  },
 
-    joinTeam: async (code, myName) => {
-      must(await supabase.rpc('join_workspace', { p_code: code, p_member_name: myName }));
-      await get().refresh();
-    },
+  signUp: async (email, password) => {
+    await api('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    await get().refresh();
+    return { needsConfirm: false };
+  },
 
-    createAsset: async ({ version, ...a }) => {
-      const row = must(
-        await supabase
-          .from('assets')
-          .insert({
-            brand_id: a.brandId,
-            title: a.title,
-            format: a.format,
-            channel: a.channel,
-            caption: a.caption,
-            due: a.due || null,
-            owner_id: get().meId,
-          })
-          .select('id')
-          .single(),
-      );
-      must(
-        await supabase.from('versions').insert({
-          asset_id: row.id,
-          n: 1,
-          kind: version.kind,
-          src: version.src,
-          file_name: version.fileName ?? null,
-          note: version.note,
-          by_user: get().meId,
+  signOut: async () => {
+    await api('/api/auth/logout', { method: 'POST' });
+    set({ phase: 'signed_out', meId: null, email: null, workspace: null, people: [], brands: [], assets: [], comments: [], events: [] });
+  },
+
+  createTeam: async (teamName, myName) => {
+    await api('/api/workspace', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'create', teamName, myName }),
+    });
+    await get().refresh();
+  },
+
+  joinTeam: async (code, myName) => {
+    await api('/api/workspace', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'join', code, myName }),
+    });
+    await get().refresh();
+  },
+
+  createAsset: async (input) => {
+    const res = await api<{ id: string }>('/api/assets', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    await get().refresh();
+    return res.id;
+  },
+
+  addVersion: async (assetId, v) => {
+    await api(`/api/assets/${assetId}/versions`, {
+      method: 'POST',
+      body: JSON.stringify(v),
+    });
+    await get().refresh();
+  },
+
+  addComment: async (input) => {
+    const g = get().guest;
+    if (g) {
+      await api(`/api/share/${g.token}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'comment',
+          name: g.name,
+          versionId: input.versionId,
+          text: input.text,
+          pin: input.pin,
+          time: input.time,
+          parentId: input.parentId,
+          isFix: input.isFix,
         }),
-      );
-      await log(row.id, 'created', 'uploaded V1');
-      await get().refresh();
-      return row.id as string;
-    },
-
-    addVersion: async (assetId, v) => {
-      const a = get().assets.find((x) => x.id === assetId);
-      if (!a) return;
-      const last = a.versions[a.versions.length - 1];
-      const fixes = get().comments.filter((c) => c.versionId === last.id && c.isFix);
-      const done = fixes.filter((c) => c.done).length;
-      const n = a.versions.length + 1;
-      must(
-        await supabase.from('versions').insert({
-          asset_id: assetId,
-          n,
-          kind: v.kind,
-          src: v.src,
-          file_name: v.fileName ?? null,
-          note: v.note,
-          by_user: get().meId,
-        }),
-      );
-      must(await supabase.from('assets').update({ status: 'in_review' }).eq('id', assetId));
-      await log(assetId, 'version', `uploaded V${n}${fixes.length ? ` · fixed ${done} of ${fixes.length}` : ''}`);
-      await get().refresh();
-    },
-
-    addComment: async (input) => {
-      const g = get().guest;
-      if (g) {
-        must(
-          await supabase.rpc('guest_comment', {
-            p_token: g.token,
-            p_name: g.name,
-            p_version_id: input.versionId,
-            p_body: input.text,
-            p_pin_x: input.pin?.x ?? null,
-            p_pin_y: input.pin?.y ?? null,
-            p_time: input.time ?? null,
-            p_parent: input.parentId ?? null,
-            p_is_fix: input.isFix,
-          }),
-        );
-        await get().loadGuest(g.token);
-        return;
-      }
-      must(
-        await supabase.from('comments').insert({
-          asset_id: input.assetId,
-          version_id: input.versionId,
-          author_id: get().meId,
-          author_name: me()?.name ?? 'Team',
-          is_client: false,
-          body: input.text,
-          pin_x: input.pin?.x ?? null,
-          pin_y: input.pin?.y ?? null,
-          time_sec: input.time ?? null,
-          parent_id: input.parentId ?? null,
-          is_fix: input.isFix,
-        }),
-      );
-      if (!input.parentId)
-        await log(input.assetId, 'comment', `${input.isFix ? 'asked for a fix' : 'commented'}: “${input.text.slice(0, 60)}”`);
-      await get().refresh();
-    },
-
-    toggleDone: async (commentId) => {
-      const c = get().comments.find((x) => x.id === commentId);
-      if (!c || get().guest) return;
-      set((s) => ({ comments: s.comments.map((x) => (x.id === commentId ? { ...x, done: !x.done } : x)) })); // instant tick
-      must(await supabase.from('comments').update({ done: !c.done }).eq('id', commentId));
-      if (!c.done) await log(c.assetId, 'fixed', `marked fixed: “${c.text.slice(0, 50)}”`);
-      await get().refresh();
-    },
-
-    deleteComment: async (commentId) => {
-      if (get().guest) return;
-      set((s) => ({ comments: s.comments.filter((x) => x.id !== commentId && x.parentId !== commentId) }));
-      must(await supabase.from('comments').delete().eq('id', commentId));
-    },
-
-    decide: async (assetId, kind, _by, note) => {
-      const g = get().guest;
-      if (!g) return; // decisions come from the client side of a review link
-      must(await supabase.rpc('guest_decide', { p_token: g.token, p_name: g.name, p_kind: kind, p_note: note ?? null }));
+      });
       await get().loadGuest(g.token);
-    },
+      return;
+    }
+    await api('/api/comments', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    await get().refresh();
+  },
 
-    share: async (assetId) => {
-      const a = get().assets.find((x) => x.id === assetId);
-      if (a?.shareToken) return a.shareToken;
-      const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8);
-      must(await supabase.from('assets').update({ share_token: token }).eq('id', assetId));
-      await log(assetId, 'shared', 'created a client review link');
-      await get().refresh();
-      return token;
-    },
+  toggleDone: async (commentId) => {
+    const c = get().comments.find((x) => x.id === commentId);
+    if (!c || get().guest) return;
+    set((s) => ({ comments: s.comments.map((x) => (x.id === commentId ? { ...x, done: !x.done } : x)) }));
+    await api(`/api/comments/${commentId}`, { method: 'PATCH' });
+    await get().refresh();
+  },
 
-    addBrand: async (name, tagline) => {
-      const ws = get().workspace;
-      if (!ws) return;
-      must(
-        await supabase
-          .from('brands')
-          .insert({ workspace_id: ws.id, name, tagline, color: BRAND_COLORS[get().brands.length % BRAND_COLORS.length] }),
-      );
-      await get().refresh();
-    },
+  deleteComment: async (commentId) => {
+    if (get().guest) return;
+    set((s) => ({ comments: s.comments.filter((x) => x.id !== commentId && x.parentId !== commentId) }));
+    await api(`/api/comments/${commentId}`, { method: 'DELETE' });
+  },
 
-    loadGuest: async (token, name) => {
-      const r = await supabase.rpc('get_review', { p_token: token });
-      if (r.error) throw new Error(r.error.message);
-      const data = r.data;
-      if (!data) {
-        set({ phase: 'guest_missing' });
-        return;
-      }
-      set((s) => ({
-        phase: 'guest',
-        guest: { token, name: name ?? s.guest?.name ?? '' },
-        people: data.members.map(toPerson),
-        brands: [toBrand(data.brand)],
-        assets: [toAsset(data.asset, data.versions)],
-        comments: data.comments.map(toComment),
-        events: [],
-      }));
-    },
-  };
-});
+  decide: async (_assetId, kind, _by, note) => {
+    const g = get().guest;
+    if (!g) return;
+    await api(`/api/share/${g.token}`, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'decide', name: g.name, kind, note }),
+    });
+    await get().loadGuest(g.token);
+  },
+
+  share: async (assetId) => {
+    const a = get().assets.find((x) => x.id === assetId);
+    if (a?.shareToken) return a.shareToken;
+    const res = await api<{ token: string }>(`/api/assets/${assetId}/share`, { method: 'POST' });
+    await get().refresh();
+    return res.token;
+  },
+
+  addBrand: async (name, tagline) => {
+    await api('/api/brands', {
+      method: 'POST',
+      body: JSON.stringify({ name, tagline }),
+    });
+    await get().refresh();
+  },
+
+  loadGuest: async (token, name) => {
+    const data = await api<{
+      found: boolean;
+      members?: Person[];
+      brand?: Brand;
+      asset?: Asset;
+      comments?: Comment[];
+    }>(`/api/share/${token}`);
+    if (!data.found || !data.asset || !data.brand) {
+      set({ phase: 'guest_missing' });
+      return;
+    }
+    set((s) => ({
+      phase: 'guest',
+      guest: { token, name: name ?? s.guest?.name ?? '' },
+      people: data.members ?? [],
+      brands: [data.brand!],
+      assets: [data.asset!],
+      comments: data.comments ?? [],
+      events: [],
+    }));
+  },
+}));
 
 // ---------- helpers ----------
 
