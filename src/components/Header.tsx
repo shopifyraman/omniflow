@@ -52,8 +52,8 @@ export default function Header({ currentView, setCurrentView, onQuickCreate, onO
       {/* Right Actions & User Menu */}
       <div className="flex items-center gap-3">
         
-        {/* User Creation Option Button */}
-        {onOpenCreateUserModal && (
+        {/* User Creation Option Button (Admin/Super Admin only) */}
+        {(activeRole === 'super_admin' || activeRole === 'admin') && onOpenCreateUserModal && (
           <button 
             onClick={onOpenCreateUserModal}
             className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-all shadow-sm shadow-emerald-600/30 active:scale-95"

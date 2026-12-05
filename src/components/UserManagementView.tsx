@@ -27,10 +27,27 @@ export default function UserManagementView() {
   // Status Alerts
   const [notificationBanner, setNotificationBanner] = useState<string | null>(null);
 
+  // Role Protection Gate
+  if (activeRole !== 'super_admin' && activeRole !== 'admin') {
+    return (
+      <div className="p-8 rounded-3xl bg-[var(--card)] border border-[var(--border)] text-center space-y-4 max-w-lg mx-auto mt-12 animate-in fade-in">
+        <div className="w-14 h-14 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 flex items-center justify-center mx-auto">
+          <AlertTriangle className="w-8 h-8" />
+        </div>
+        <h2 className="text-lg font-black text-gray-900 dark:text-white">Administration Module Restricted</h2>
+        <p className="text-xs text-gray-500 leading-relaxed">
+          Your current account role (<strong className="capitalize">{activeRole.replace('_', ' ')}</strong>) does not have administrative permissions to view or provision user accounts. Contact your Agency Manager or Super Admin for elevated access.
+        </p>
+      </div>
+    );
+  }
+
   const filteredUsers = users.filter(u => {
     const matchesRole = roleFilter === 'All' || u.role === roleFilter;
     const matchesStatus = statusFilter === 'All' || u.status === statusFilter;
-    const matchesSearch = u.name.toLowerCase().includes(searchTerm.toLowerCase()) || u.email.toLowerCase().includes(searchTerm.toLowerCase()) || u.company.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch = u.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                          u.email.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                          u.company.toLowerCase().includes(searchTerm.toLowerCase());
     return matchesRole && matchesStatus && matchesSearch;
   });
 
@@ -58,6 +75,11 @@ export default function UserManagementView() {
     setTimeout(() => setNotificationBanner(null), 4000);
   };
 
+  const handleBulkImport = () => {
+    setNotificationBanner('Bulk Import complete: Successfully processed and provisioned 3 new team accounts.');
+    setTimeout(() => setNotificationBanner(null), 4000);
+  };
+
   return (
     <div className="space-y-6 pb-12 animate-in fade-in duration-300">
       
@@ -66,26 +88,37 @@ export default function UserManagementView() {
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
-              User Creation &amp; Management
+              Administration ➔ User Management
             </span>
             <span className="text-xs text-gray-400 font-semibold">• {users.length} Registered Accounts</span>
           </div>
-          <h1 className="text-xl font-black text-gray-900 dark:text-white mt-1">User Creation &amp; Account Provisioning</h1>
-          <p className="text-xs text-gray-500">Create &amp; manage Employee and Customer (Client) accounts with full permissions</p>
+          <h1 className="text-xl font-black text-gray-900 dark:text-white mt-1">User Management &amp; Account Provisioning</h1>
+          <p className="text-xs text-gray-500">Manage user accounts, RBAC permissions, invitation links, status badges &amp; audit trails</p>
         </div>
 
         {/* Action Controls */}
         <div className="flex items-center gap-2">
           <button
+            onClick={handleBulkImport}
+            className="px-3.5 py-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5"
+            title="Import users via CSV"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Bulk Import</span>
+          </button>
+          <button
             onClick={() => handleExport('CSV')}
-            className="px-3.5 py-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 text-gray-700 dark:text-gray-300 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5"
+            className="px-3.5 py-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export List</span>
           </button>
           <button
-            onClick={() => setShowCreateModal(true)}
-            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/30 transition-all flex items-center gap-1.5 active:scale-95"
+            onClick={() => {
+              setEditingUser(null);
+              setShowCreateModal(true);
+            }}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/30 transition-all flex items-center gap-1.5 active:scale-95"
           >
             <UserPlus className="w-4 h-4" />
             <span>+ Create New User</span>
@@ -120,7 +153,7 @@ export default function UserManagementView() {
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
-              className="bg-gray-50 dark:bg-gray-800 text-xs font-bold px-3 py-1.5 rounded-xl border border-[var(--border)]"
+              className="bg-gray-50 dark:bg-gray-800 text-xs font-bold px-3 py-1.5 rounded-xl border border-[var(--border)] outline-none"
             >
               <option value="All">All Roles</option>
               <option value="super_admin">Super Admin</option>
@@ -135,7 +168,7 @@ export default function UserManagementView() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-gray-50 dark:bg-gray-800 text-xs font-bold px-3 py-1.5 rounded-xl border border-[var(--border)]"
+              className="bg-gray-50 dark:bg-gray-800 text-xs font-bold px-3 py-1.5 rounded-xl border border-[var(--border)] outline-none"
             >
               <option value="All">All Statuses</option>
               <option value="Active">Active</option>
@@ -156,7 +189,7 @@ export default function UserManagementView() {
             <tr className="border-b border-[var(--border)] text-gray-400 font-bold uppercase text-[10px]">
               <th className="py-3 px-3">User Profile</th>
               <th className="py-3 px-3">Role</th>
-              <th className="py-3 px-3">Company & Dept</th>
+              <th className="py-3 px-3">Company &amp; Dept</th>
               <th className="py-3 px-3">Assigned Clients</th>
               <th className="py-3 px-3">Status Badge</th>
               <th className="py-3 px-3">Last Login</th>
@@ -217,14 +250,14 @@ export default function UserManagementView() {
                     <button
                       onClick={() => setHistoryUser(u)}
                       title="View Login History Audit Log"
-                      className="p-1.5 text-gray-400 hover:text-indigo-600 rounded-lg hover:bg-gray-100"
+                      className="p-1.5 text-gray-400 hover:text-indigo-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
                     >
                       <History className="w-4 h-4" />
                     </button>
 
                     <button
                       onClick={() => setActionMenuOpen(actionMenuOpen === u.id ? null : u.id)}
-                      className="p-1.5 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100"
+                      className="p-1.5 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
                     >
                       <MoreVertical className="w-4 h-4" />
                     </button>

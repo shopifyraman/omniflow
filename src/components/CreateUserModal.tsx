@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useStore, Role, UserAccount } from '../store/useStore';
 import { 
   UserPlus, Mail, Shield, CheckCircle2, Copy, Eye, Lock, Sparkles, X, Send, AlertTriangle, KeyRound 
@@ -13,20 +13,20 @@ interface CreateUserModalProps {
 }
 
 export default function CreateUserModal({ isOpen, onClose, editingUser }: CreateUserModalProps) {
-  const { addUserAccount, inviteUserAccount, activeRole, employees, clients } = useStore();
+  const { addUserAccount, inviteUserAccount, updateUserAccount, activeRole } = useStore();
 
   const [activeTab, setActiveTab] = useState<'create' | 'invite'>('create');
   
   // Form fields
-  const [fullName, setFullName] = useState(editingUser?.name || '');
-  const [email, setEmail] = useState(editingUser?.email || '');
-  const [phone, setPhone] = useState(editingUser?.phone || '+1 (555) 0199');
-  const [selectedRole, setSelectedRole] = useState<Role>(editingUser?.role || 'employee');
-  const [company, setCompany] = useState(editingUser?.company || 'OmniFlow Global Media');
-  const [department, setDepartment] = useState(editingUser?.department || 'Content & Social');
-  const [designation, setDesignation] = useState(editingUser?.designation || 'Social Media Specialist');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('+1 (555) 0199');
+  const [selectedRole, setSelectedRole] = useState<Role>('employee');
+  const [company, setCompany] = useState('OmniFlow Global Media');
+  const [department, setDepartment] = useState('Content & Social');
+  const [designation, setDesignation] = useState('Social Media Specialist');
   const [assignedManager, setAssignedManager] = useState('Michael Ross');
-  const [avatar, setAvatar] = useState(editingUser?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&fit=crop&q=80');
+  const [avatar, setAvatar] = useState('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&fit=crop&q=80');
   const [timeZone, setTimeZone] = useState('America/Los_Angeles (PST)');
   const [language, setLanguage] = useState('English (US)');
 
@@ -42,12 +42,51 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
   const [showEmailPreview, setShowEmailPreview] = useState(false);
   const [adminPermissionError, setAdminPermissionError] = useState('');
 
+  useEffect(() => {
+    if (editingUser) {
+      setFullName(editingUser.name || '');
+      setEmail(editingUser.email || '');
+      setPhone(editingUser.phone || '');
+      setSelectedRole(editingUser.role || 'employee');
+      setCompany(editingUser.company || '');
+      setDepartment(editingUser.department || '');
+      setDesignation(editingUser.designation || '');
+      setAssignedManager(editingUser.assignedManager || 'Michael Ross');
+      setAvatar(editingUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&fit=crop&q=80');
+      setTimeZone(editingUser.timeZone || 'America/Los_Angeles (PST)');
+      setLanguage(editingUser.language || 'English (US)');
+      setEnableGoogleLogin(editingUser.isGoogleEnabled ?? true);
+      setEnable2FA(editingUser.is2FAEnabled ?? false);
+      setActiveTab('create');
+    } else {
+      setFullName('');
+      setEmail('');
+      setPhone('+1 (555) 0199');
+      setSelectedRole('employee');
+      setCompany('OmniFlow Global Media');
+      setDepartment('Content & Social');
+      setDesignation('Social Media Specialist');
+      setAssignedManager('Michael Ross');
+      setAvatar('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&fit=crop&q=80');
+      setTimeZone('America/Los_Angeles (PST)');
+      setLanguage('English (US)');
+      setSendWelcomeEmail(true);
+      setGenerateTempPassword(true);
+      setForcePasswordChange(true);
+      setEnableGoogleLogin(true);
+      setEnable2FA(false);
+    }
+    setCreatedUser(null);
+    setShowEmailPreview(false);
+    setAdminPermissionError('');
+  }, [editingUser, isOpen]);
+
   if (!isOpen) return null;
 
   // Check permission restriction: Admin cannot create Super Admin
   const handleRoleChange = (r: Role) => {
     if (activeRole === 'admin' && r === 'super_admin') {
-      setAdminPermissionError('Agency Admins do not have permission to create Super Admin accounts.');
+      setAdminPermissionError('Agency Admins do not have permission to create or assign Super Admin accounts.');
       return;
     }
     setAdminPermissionError('');
@@ -57,6 +96,26 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (adminPermissionError) return;
+
+    if (editingUser) {
+      updateUserAccount(editingUser.id, {
+        name: fullName,
+        email,
+        phone,
+        role: selectedRole,
+        company,
+        department,
+        designation,
+        assignedManager,
+        avatar,
+        timeZone,
+        language,
+        isGoogleEnabled: enableGoogleLogin,
+        is2FAEnabled: enable2FA,
+      });
+      onClose();
+      return;
+    }
 
     const newAcc = addUserAccount({
       name: fullName,
@@ -87,6 +146,7 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
 
   const handleInviteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (adminPermissionError) return;
     const invitedAcc = inviteUserAccount(email, selectedRole, company);
     setCreatedUser(invitedAcc);
     setShowEmailPreview(true);
@@ -106,7 +166,9 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
               <h2 className="text-base font-black text-gray-900 dark:text-white">
                 {editingUser ? 'Edit User Account' : 'User Account Provisioning'}
               </h2>
-              <p className="text-xs text-gray-500">Create new user, assign RBAC permissions & send welcome credentials</p>
+              <p className="text-xs text-gray-500">
+                {editingUser ? 'Update account details and security settings' : 'Create new user, assign RBAC permissions & send welcome credentials'}
+              </p>
             </div>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 rounded-xl p-1.5">
@@ -194,10 +256,10 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                 <label className="block font-bold text-gray-700 dark:text-gray-300 mb-1">Assigned Platform Role</label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
-                    { id: 'employee', label: 'Employee', desc: 'Post Creator / Team' },
-                    { id: 'client', label: 'Customer / Client', desc: 'Post Approval Portal' },
+                    { id: 'super_admin', label: 'Super Admin', desc: 'Full System' },
                     { id: 'admin', label: 'Agency Admin', desc: 'Agency Manager' },
-                    { id: 'super_admin', label: 'Super Admin', desc: 'Full System' }
+                    { id: 'employee', label: 'Employee', desc: 'Creator / Team' },
+                    { id: 'client', label: 'Client', desc: 'Client Portal' }
                   ].map(r => {
                     const isSelected = selectedRole === r.id;
                     const isDisabled = activeRole === 'admin' && r.id === 'super_admin';
@@ -209,10 +271,10 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                         onClick={() => handleRoleChange(r.id as Role)}
                         className={`p-2.5 rounded-xl border text-left transition-all ${
                           isDisabled 
-                            ? 'opacity-40 cursor-not-allowed bg-gray-100 border-gray-200' 
+                            ? 'opacity-40 cursor-not-allowed bg-gray-100 border-gray-200 dark:bg-gray-800' 
                             : isSelected 
                               ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' 
-                              : 'bg-gray-50 dark:bg-gray-800/40 border-[var(--border)] hover:bg-gray-100'
+                              : 'bg-gray-50 dark:bg-gray-800/40 border-[var(--border)] hover:bg-gray-100 dark:hover:bg-gray-800'
                         }`}
                       >
                         <div className="font-bold text-xs">{r.label}</div>
@@ -233,7 +295,7 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                     placeholder="e.g. Sarah Jenkins"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)]"
+                    className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)] outline-none focus:border-indigo-500"
                   />
                 </div>
 
@@ -245,7 +307,7 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                     placeholder="sarah@omniflow.io"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)]"
+                    className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)] outline-none focus:border-indigo-500"
                   />
                 </div>
               </div>
@@ -259,7 +321,7 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                         type="text"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)]"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)] outline-none focus:border-indigo-500"
                       />
                     </div>
 
@@ -269,7 +331,7 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                         type="text"
                         value={company}
                         onChange={(e) => setCompany(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)]"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)] outline-none focus:border-indigo-500"
                       />
                     </div>
 
@@ -279,7 +341,7 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                         type="text"
                         value={department}
                         onChange={(e) => setDepartment(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)]"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)] outline-none focus:border-indigo-500"
                       />
                     </div>
                   </div>
@@ -291,7 +353,7 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                         type="text"
                         value={designation}
                         onChange={(e) => setDesignation(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)]"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)] outline-none focus:border-indigo-500"
                       />
                     </div>
 
@@ -300,7 +362,7 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                       <select
                         value={assignedManager}
                         onChange={(e) => setAssignedManager(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)] font-bold"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-[var(--border)] font-bold outline-none"
                       >
                         <option value="Michael Ross">Michael Ross (Senior Agency Director)</option>
                         <option value="Sarah Jenkins">Sarah Jenkins (VP Architecture)</option>
@@ -309,38 +371,45 @@ export default function CreateUserModal({ isOpen, onClose, editingUser }: Create
                   </div>
 
                   {/* Provisioning Checkboxes */}
-                  <div className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/40 border border-[var(--border)] space-y-2.5">
-                    <div className="font-bold text-gray-900 dark:text-white mb-1">Security & Provisioning Settings</div>
-                    
-                    <label className="flex items-center gap-2.5 cursor-pointer">
-                      <input type="checkbox" checked={sendWelcomeEmail} onChange={(e) => setSendWelcomeEmail(e.target.checked)} className="rounded text-indigo-600" />
-                      <span>Send welcome email with login link & credentials</span>
-                    </label>
+                  {!editingUser && (
+                    <div className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/40 border border-[var(--border)] space-y-2.5">
+                      <div className="font-bold text-gray-900 dark:text-white mb-1">Security & Provisioning Settings</div>
+                      
+                      <label className="flex items-center gap-2.5 cursor-pointer">
+                        <input type="checkbox" checked={sendWelcomeEmail} onChange={(e) => setSendWelcomeEmail(e.target.checked)} className="rounded text-indigo-600" />
+                        <span>Send welcome email with login link & credentials</span>
+                      </label>
 
-                    <label className="flex items-center gap-2.5 cursor-pointer">
-                      <input type="checkbox" checked={generateTempPassword} onChange={(e) => setGenerateTempPassword(e.target.checked)} className="rounded text-indigo-600" />
-                      <span>Auto-generate temporary initial password</span>
-                    </label>
+                      <label className="flex items-center gap-2.5 cursor-pointer">
+                        <input type="checkbox" checked={generateTempPassword} onChange={(e) => setGenerateTempPassword(e.target.checked)} className="rounded text-indigo-600" />
+                        <span>Auto-generate temporary initial password</span>
+                      </label>
 
-                    <label className="flex items-center gap-2.5 cursor-pointer">
-                      <input type="checkbox" checked={forcePasswordChange} onChange={(e) => setForcePasswordChange(e.target.checked)} className="rounded text-indigo-600" />
-                      <span>Force password change on first login</span>
-                    </label>
+                      <label className="flex items-center gap-2.5 cursor-pointer">
+                        <input type="checkbox" checked={forcePasswordChange} onChange={(e) => setForcePasswordChange(e.target.checked)} className="rounded text-indigo-600" />
+                        <span>Force password change on first login</span>
+                      </label>
 
-                    <label className="flex items-center gap-2.5 cursor-pointer">
-                      <input type="checkbox" checked={enableGoogleLogin} onChange={(e) => setEnableGoogleLogin(e.target.checked)} className="rounded text-indigo-600" />
-                      <span>Enable Google Workspace OAuth single sign-on</span>
-                    </label>
-                  </div>
+                      <label className="flex items-center gap-2.5 cursor-pointer">
+                        <input type="checkbox" checked={enableGoogleLogin} onChange={(e) => setEnableGoogleLogin(e.target.checked)} className="rounded text-indigo-600" />
+                        <span>Enable Google Workspace OAuth single sign-on</span>
+                      </label>
+
+                      <label className="flex items-center gap-2.5 cursor-pointer">
+                        <input type="checkbox" checked={enable2FA} onChange={(e) => setEnable2FA(e.target.checked)} className="rounded text-indigo-600" />
+                        <span>Enable Two-Factor Authentication (OTP)</span>
+                      </label>
+                    </div>
+                  )}
                 </>
               )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border)]">
-                <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-200 text-xs font-bold rounded-xl">
+                <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs font-bold rounded-xl">
                   Cancel
                 </button>
                 <button type="submit" className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-md">
-                  {activeTab === 'create' ? 'Save & Provision Account' : 'Send Secure Invitation'}
+                  {editingUser ? 'Update User Account' : activeTab === 'create' ? 'Save & Provision Account' : 'Send Secure Invitation'}
                 </button>
               </div>
 

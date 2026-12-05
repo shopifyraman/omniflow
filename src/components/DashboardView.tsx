@@ -43,7 +43,7 @@ export default function DashboardView({ setCurrentView, setSelectedPost, onQuick
         </div>
 
         <div className="z-10 flex flex-wrap items-center gap-3">
-          {onOpenCreateUserModal && (
+          {(activeRole === 'super_admin' || activeRole === 'admin') && onOpenCreateUserModal && (
             <button
               onClick={onOpenCreateUserModal}
               className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-lg transition-all flex items-center gap-2 active:scale-95"
