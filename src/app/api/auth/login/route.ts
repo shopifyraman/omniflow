@@ -18,6 +18,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
     }
 
+    if (!user.passwordHash) {
+      return NextResponse.json({ error: 'This account uses Google. Click “Continue with Google”.' }, { status: 401 });
+    }
+
     const valid = await bcrypt.compare(String(password), user.passwordHash);
     if (!valid) {
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });

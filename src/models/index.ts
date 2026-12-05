@@ -3,7 +3,11 @@ import mongoose, { Schema, models, model } from 'mongoose';
 const UserSchema = new Schema(
   {
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    passwordHash: { type: String, required: true },
+    // empty for accounts that only use Google
+    passwordHash: { type: String },
+    googleId: { type: String, unique: true, sparse: true },
+    name: { type: String },
+    avatar: { type: String },
   },
   { timestamps: true },
 );

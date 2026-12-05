@@ -4,7 +4,12 @@ import { cookies } from 'next/headers';
 const COOKIE_NAME = 'nodd_session';
 
 function getSecret() {
-  const secret = process.env.JWT_SECRET || 'nodd_dev_fallback_secret';
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    // a guessable secret would let anyone forge a login
+    if (process.env.NODE_ENV === 'production') throw new Error('JWT_SECRET is not set');
+    return new TextEncoder().encode('nodd_dev_only_secret');
+  }
   return new TextEncoder().encode(secret);
 }
 
@@ -42,6 +47,7 @@ export const SESSION_COOKIE_OPTIONS = {
   name: COOKIE_NAME,
   httpOnly: true,
   sameSite: 'lax' as const,
+  secure: process.env.NODE_ENV === 'production',
   path: '/',
   maxAge: 60 * 60 * 24 * 30,
 };
