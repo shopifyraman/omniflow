@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { STATE_COOKIE, appUrl, googleConfig, redirectUri } from '@/lib/google';
+import { NEXT_COOKIE, STATE_COOKIE, appUrl, googleConfig, redirectUri, safeNext } from '@/lib/google';
 
 /** Step 1: send the browser to Google's account chooser. */
 export async function GET(req: Request) {
@@ -20,6 +20,16 @@ export async function GET(req: Request) {
   }).toString();
 
   const res = NextResponse.redirect(url.toString());
+  // where to land after sign-in (e.g. back on an invite page)
+  res.cookies.set({
+    name: NEXT_COOKIE,
+    value: safeNext(new URL(req.url).searchParams.get('next')),
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 600,
+  });
   // ties the callback to this browser (CSRF protection)
   res.cookies.set({
     name: STATE_COOKIE,

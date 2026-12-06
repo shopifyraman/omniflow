@@ -3,16 +3,18 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
-import { BookOpen, Kanban, LayoutGrid, LogOut, Plus } from 'lucide-react';
+import { BookOpen, Kanban, KeyRound, LayoutGrid, LogOut, Plus, UsersRound, X } from 'lucide-react';
+import { ROLE_LABEL, can } from '@/lib/nodd/roles';
 import { useNodd } from '@/lib/nodd/store';
 import { NoddLogo, NoddMark } from './Logo';
-import { Avatar, Splash } from './ui';
+import { Avatar, Btn, Field, Splash, inputCls } from './ui';
 import { UploadDialog } from './UploadDialog';
 import { Welcome } from './Welcome';
 
 const NAV = [
   { href: '/', label: 'Desk', icon: LayoutGrid },
   { href: '/board', label: 'Board', icon: Kanban },
+  { href: '/team', label: 'Team', icon: UsersRound },
   { href: '/guide', label: 'Guide', icon: BookOpen },
 ];
 
@@ -29,6 +31,7 @@ export function Shell({ children, publicPage = false }: { children: ReactNode; p
   const path = usePathname();
   const { meId, people, workspace, signOut } = useNodd();
   const [upload, setUpload] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
   const me = people.find((p) => p.id === meId);
 
   if (phase === 'loading') return <Splash />;
@@ -55,14 +58,16 @@ export function Shell({ children, publicPage = false }: { children: ReactNode; p
           <NoddMark size={34} />
         </Link>
 
-        <button
-          onClick={() => setUpload(true)}
-          className="group mb-3 grid size-12 place-items-center rounded-2xl bg-lime text-ink transition hover:rotate-90"
-          aria-label="Upload for review"
-          title="Upload for review"
-        >
-          <Plus className="size-6" strokeWidth={2.6} />
-        </button>
+        {can(me.access, 'upload') && (
+          <button
+            onClick={() => setUpload(true)}
+            className="group mb-3 grid size-12 place-items-center rounded-2xl bg-lime text-ink transition hover:rotate-90"
+            aria-label="Upload for review"
+            title="Upload for review"
+          >
+            <Plus className="size-6" strokeWidth={2.6} />
+          </button>
+        )}
 
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = href === '/' ? path === '/' : path.startsWith(href);
@@ -81,9 +86,17 @@ export function Shell({ children, publicPage = false }: { children: ReactNode; p
         })}
 
         <div className="mt-auto flex flex-col items-center gap-3">
-          <div title={`${me.name} · ${workspace?.name ?? ''}`}>
+          <div title={`${me.name} · ${ROLE_LABEL[me.access]} · ${workspace?.name ?? ''}`}>
             <Avatar name={me.name} color={me.color} size={36} />
           </div>
+          <button
+            onClick={() => setPwOpen(true)}
+            className="rounded-xl p-2 text-white/50 hover:bg-white/10 hover:text-white"
+            title="Change password"
+            aria-label="Change password"
+          >
+            <KeyRound className="size-4.5" />
+          </button>
           <button onClick={signOut} className="rounded-xl p-2 text-white/50 hover:bg-white/10 hover:text-white" title="Sign out" aria-label="Sign out">
             <LogOut className="size-4.5" />
           </button>
@@ -92,7 +105,8 @@ export function Shell({ children, publicPage = false }: { children: ReactNode; p
 
       <main className="min-w-0 flex-1">{children}</main>
 
-      <UploadDialog open={upload} onClose={() => setUpload(false)} />
+      {can(me.access, 'upload') && <UploadDialog open={upload} onClose={() => setUpload(false)} />}
+      {pwOpen && <ChangePasswordDialog onClose={() => setPwOpen(false)} />}
     </div>
   );
 }
@@ -106,5 +120,107 @@ export function PageHead({ kicker, title, right }: { kicker?: string; title: Rea
       </div>
       {right}
     </header>
+  );
+}
+
+function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    if (newPassword.length < 6) {
+      setErr('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirm) {
+      setErr('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not change password.');
+      setDone(true);
+    } catch (x) {
+      setErr((x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-md rounded-3xl border border-line bg-card p-6 shadow-card">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-xl font-bold">Change password</h2>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-mute hover:bg-paper" aria-label="Close">
+            <X className="size-4" />
+          </button>
+        </div>
+
+        {done ? (
+          <div className="mt-4">
+            <p className="text-sm font-medium text-go">Your password has been updated.</p>
+            <Btn variant="ink" className="mt-5 w-full" onClick={onClose}>
+              Done
+            </Btn>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="mt-4 space-y-4">
+            <Field label="Current password" hint="Leave blank if you signed up with Google.">
+              <input
+                type="password"
+                autoComplete="current-password"
+                className={inputCls}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+              />
+            </Field>
+            <Field label="New password" hint="At least 6 characters.">
+              <input
+                type="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                className={inputCls}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </Field>
+            <Field label="Confirm new password">
+              <input
+                type="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                className={inputCls}
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+            </Field>
+            {err && <p className="text-sm font-medium text-stop">{err}</p>}
+            <div className="flex gap-2 pt-1">
+              <Btn type="button" variant="line" className="flex-1" onClick={onClose}>
+                Cancel
+              </Btn>
+              <Btn type="submit" variant="ink" className="flex-1" disabled={busy}>
+                {busy ? 'Saving…' : 'Save password'}
+              </Btn>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
   );
 }

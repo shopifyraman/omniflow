@@ -8,6 +8,9 @@ const UserSchema = new Schema(
     googleId: { type: String, unique: true, sparse: true },
     name: { type: String },
     avatar: { type: String },
+    resetTokenHash: { type: String, default: null },
+    resetTokenExpires: { type: Date, default: null },
+    resetRequestedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );
@@ -18,6 +21,11 @@ const MemberSubSchema = new Schema(
     name: { type: String, required: true },
     title: { type: String, default: 'Team' },
     color: { type: String, default: '#7C3AED' },
+    // owner | manager | employee | client | client_viewer (missing on old records; see lib/permissions.ts)
+    role: { type: String, enum: ['owner', 'manager', 'employee', 'client', 'client_viewer'] },
+    // clients this person can see; ignored for the owner, who sees everything
+    brandIds: { type: [String], default: undefined },
+    phone: { type: String, default: '' },
     createdAt: { type: Date, default: Date.now },
   },
   { _id: false },
@@ -46,6 +54,7 @@ const DecisionSubSchema = new Schema(
   {
     kind: { type: String, enum: ['approved', 'changes', 'rejected'], required: true },
     by: { type: String, required: true },
+    byUserId: { type: String, default: null },
     at: { type: Date, default: Date.now },
     note: { type: String },
   },
@@ -111,9 +120,33 @@ const EventSchema = new Schema(
   { timestamps: true },
 );
 
-export const UserModel = models.User || model('User', UserSchema);
-export const WorkspaceModel = models.Workspace || model('Workspace', WorkspaceSchema);
-export const BrandModel = models.Brand || model('Brand', BrandSchema);
-export const AssetModel = models.Asset || model('Asset', AssetSchema);
-export const CommentModel = models.Comment || model('Comment', CommentSchema);
-export const EventModel = models.Event || model('Event', EventSchema);
+const InviteSchema = new Schema(
+  {
+    workspaceId: { type: String, required: true, index: true },
+    email: { type: String, required: true, lowercase: true, trim: true },
+    name: { type: String, default: '' },
+    role: { type: String, enum: ['owner', 'manager', 'employee', 'client', 'client_viewer'], required: true },
+    brandIds: { type: [String], default: [] },
+    tokenHash: { type: String, required: true, unique: true },
+    expiresAt: { type: Date, required: true },
+    invitedBy: { type: String, required: true },
+    invitedByName: { type: String, default: '' },
+    acceptedAt: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+
+// In development a hot reload re-runs this file. Re-register each model so schema changes
+// (like a new field) take effect instead of the old cached schema silently dropping them.
+function define(name: string, schema: Schema) {
+  if (process.env.NODE_ENV !== 'production' && models[name]) mongoose.deleteModel(name);
+  return models[name] || model(name, schema);
+}
+
+export const UserModel = define('User', UserSchema);
+export const WorkspaceModel = define('Workspace', WorkspaceSchema);
+export const BrandModel = define('Brand', BrandSchema);
+export const AssetModel = define('Asset', AssetSchema);
+export const CommentModel = define('Comment', CommentSchema);
+export const EventModel = define('Event', EventSchema);
+export const InviteModel = define('Invite', InviteSchema);

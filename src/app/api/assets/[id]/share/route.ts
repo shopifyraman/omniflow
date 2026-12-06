@@ -1,33 +1,30 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { requireUser } from '@/lib/nodd/server-helpers';
+import { fail, requireMember } from '@/lib/nodd/server-helpers';
 import { AssetModel, EventModel } from '@/models';
 
 export async function POST(_req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const ctx = await requireUser();
-    if (!ctx?.workspace) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const ctx = await requireMember();
+    if (ctx instanceof NextResponse) return ctx;
+    if (!ctx.can('share')) return fail('Only the team can create client links.', 403);
 
     const { id } = await context.params;
-    const wsId = String(ctx.workspace._id);
-    const asset = await AssetModel.findOne({ _id: id, workspaceId: wsId });
-    if (!asset) return NextResponse.json({ error: 'Asset not found' }, { status: 404 });
+    const asset = await AssetModel.findOne({ _id: id, workspaceId: ctx.wsId });
+    if (!asset || !ctx.canSee(asset.brandId)) return fail('Asset not found', 404);
 
-    if (asset.shareToken) {
-      return NextResponse.json({ token: asset.shareToken });
-    }
+    if (asset.shareToken) return NextResponse.json({ token: asset.shareToken });
 
     const token = crypto.randomBytes(20).toString('hex');
     asset.shareToken = token;
     await asset.save();
 
-    const me = ctx.workspace.members.find((m: { userId: string }) => m.userId === ctx.session.userId);
     await EventModel.create({
-      workspaceId: wsId,
+      workspaceId: ctx.wsId,
       assetId: id,
       kind: 'shared',
       actorId: ctx.session.userId,
-      actorName: me?.name ?? 'Team',
+      actorName: ctx.member.name,
       body: 'created a client review link',
     });
 

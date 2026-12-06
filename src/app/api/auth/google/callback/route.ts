@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { connectDB } from '@/lib/mongodb';
 import { UserModel } from '@/models';
 import { SESSION_COOKIE_OPTIONS, signSession } from '@/lib/auth';
-import { STATE_COOKIE, appUrl, exchangeCode, googleConfig } from '@/lib/google';
+import { NEXT_COOKIE, STATE_COOKIE, appUrl, exchangeCode, googleConfig, safeNext } from '@/lib/google';
 
 /** Step 2: Google sends the user back here with a one-time code. */
 export async function GET(req: Request) {
@@ -20,7 +20,9 @@ export async function GET(req: Request) {
 
   const code = params.get('code');
   const state = params.get('state');
-  const expected = (await cookies()).get(STATE_COOKIE)?.value;
+  const jar = await cookies();
+  const expected = jar.get(STATE_COOKIE)?.value;
+  const next = safeNext(jar.get(NEXT_COOKIE)?.value);
   if (!code || !state || !expected || state !== expected) return fail('Sign-in expired. Please try again.');
 
   try {
@@ -39,9 +41,10 @@ export async function GET(req: Request) {
     }
 
     const token = await signSession({ userId: String(user._id), email: user.email });
-    const res = NextResponse.redirect(`${base}/`);
+    const res = NextResponse.redirect(`${base}${next}`);
     res.cookies.set({ ...SESSION_COOKIE_OPTIONS, value: token });
     res.cookies.set({ name: STATE_COOKIE, value: '', path: '/', maxAge: 0 });
+    res.cookies.set({ name: NEXT_COOKIE, value: '', path: '/', maxAge: 0 });
     return res;
   } catch (err) {
     console.error('Google sign-in failed:', err);

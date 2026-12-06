@@ -67,7 +67,8 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
 
   const actorIsTeam = !isClientSide(people, actor);
   const me = people.find((p) => p.id === actor);
-  const canDecide = !actorIsTeam && (guest || me?.clientId === asset?.brandId);
+  // share-link guests decide; signed-in clients too, but not client viewers
+  const canDecide = guest || (me?.access === 'client' && !!asset && me.brandIds.includes(asset.brandId));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

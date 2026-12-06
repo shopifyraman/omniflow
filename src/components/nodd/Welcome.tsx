@@ -67,10 +67,11 @@ export function Welcome() {
   );
 }
 
-function AuthForm() {
+/** Sign in / sign up / forgot. On the invite page it starts with the invited email and returns there after Google. */
+export function AuthForm({ initialEmail = '', initialMode = 'in', next }: { initialEmail?: string; initialMode?: 'in' | 'up'; next?: string } = {}) {
   const { signIn, signUp } = useNodd();
-  const [mode, setMode] = useState<'in' | 'up'>('in');
-  const [email, setEmail] = useState('');
+  const [mode, setMode] = useState<'in' | 'up' | 'forgot'>(initialMode);
+  const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -91,7 +92,16 @@ function AuthForm() {
     setErr('');
     setBusy(true);
     try {
-      if (mode === 'in') await signIn(email.trim(), password);
+      if (mode === 'forgot') {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email.trim() }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to send reset link');
+        setSent(true);
+      } else if (mode === 'in') await signIn(email.trim(), password);
       else {
         const r = await signUp(email.trim(), password);
         if (r.needsConfirm) setSent(true);
@@ -109,7 +119,7 @@ function AuthForm() {
         <MailCheck className="size-8 text-go" />
         <h2 className="mt-3 font-display text-2xl font-bold">Check your email</h2>
         <p className="mt-1 text-sm text-ink-2">
-          We sent a confirmation link to <span className="font-semibold">{email}</span>. Open it, then come back and sign in.
+          We sent a {mode === 'forgot' ? 'password reset' : 'confirmation'} link to <span className="font-semibold">{email}</span>. Open it, then come back and sign in.
         </p>
         <Btn
           variant="line"
@@ -126,44 +136,96 @@ function AuthForm() {
 
   return (
     <form onSubmit={submit}>
-      <h2 className="font-display text-2xl font-bold">{mode === 'in' ? 'Welcome back' : 'Create your account'}</h2>
+      <h2 className="font-display text-2xl font-bold">
+        {mode === 'forgot' ? 'Reset your password' : mode === 'in' ? 'Welcome back' : 'Create your account'}
+      </h2>
       <p className="mt-1 text-sm text-mute">
-        For your team. Clients don’t need an account — they review through the link you send.
+        {mode === 'forgot'
+          ? 'Enter your email and we’ll send a reset link to your inbox.'
+          : next
+            ? 'Use the email the invite was sent to.'
+            : 'For your team. Clients don’t need an account — they review through the link you send.'}
       </p>
-      <a
-        href="/api/auth/google"
-        className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl border border-line bg-card py-3 text-sm font-semibold transition hover:border-ink/40 hover:bg-paper/60"
-      >
-        <GoogleG /> Continue with Google
-      </a>
-      <div className="my-5 flex items-center gap-3 text-xs text-mute">
-        <span className="h-px flex-1 bg-line" /> or use email <span className="h-px flex-1 bg-line" />
-      </div>
-      <div className="space-y-4">
+      {mode !== 'forgot' && (
+        <>
+          <a
+            href={next ? `/api/auth/google?next=${encodeURIComponent(next)}` : '/api/auth/google'}
+            className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl border border-line bg-card py-3 text-sm font-semibold transition hover:border-ink/40 hover:bg-paper/60"
+          >
+            <GoogleG /> Continue with Google
+          </a>
+          <div className="my-5 flex items-center gap-3 text-xs text-mute">
+            <span className="h-px flex-1 bg-line" /> or use email <span className="h-px flex-1 bg-line" />
+          </div>
+        </>
+      )}
+      <div className="mt-6 space-y-4">
         <Field label="Work email">
           <input type="email" required autoComplete="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
-        <Field label="Password" hint={mode === 'up' ? 'At least 6 characters.' : undefined}>
-          <input
-            type="password"
-            required
-            minLength={6}
-            autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
-            className={inputCls}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </Field>
+        {mode !== 'forgot' && (
+          <Field label="Password" hint={mode === 'up' ? 'At least 6 characters.' : undefined}>
+            <input
+              type="password"
+              required
+              minLength={6}
+              autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+              className={inputCls}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </Field>
+        )}
       </div>
+      {mode === 'in' && (
+        <div className="mt-2 flex justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              setErr('');
+              setMode('forgot');
+            }}
+            className="text-xs font-semibold text-violet hover:underline"
+          >
+            Forgot password?
+          </button>
+        </div>
+      )}
       {err && <p className="mt-3 text-sm font-medium text-stop">{err}</p>}
       <Btn type="submit" variant="ink" className="mt-5 w-full py-3" disabled={busy}>
-        {busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Create account'} <ArrowRight className="size-4" />
+        {busy ? 'Please wait…' : mode === 'forgot' ? 'Send reset link' : mode === 'in' ? 'Sign in' : 'Create account'}{' '}
+        <ArrowRight className="size-4" />
       </Btn>
       <p className="mt-4 text-center text-sm text-mute">
-        {mode === 'in' ? 'New to Nodd?' : 'Already have an account?'}{' '}
-        <button type="button" onClick={() => setMode(mode === 'in' ? 'up' : 'in')} className="font-semibold text-ink underline">
-          {mode === 'in' ? 'Create an account' : 'Sign in'}
-        </button>
+        {mode === 'forgot' ? (
+          <>
+            Remembered it?{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setErr('');
+                setMode('in');
+              }}
+              className="font-semibold text-ink underline"
+            >
+              Back to sign in
+            </button>
+          </>
+        ) : (
+          <>
+            {mode === 'in' ? 'New to Nodd?' : 'Already have an account?'}{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setErr('');
+                setMode(mode === 'in' ? 'up' : 'in');
+              }}
+              className="font-semibold text-ink underline"
+            >
+              {mode === 'in' ? 'Create an account' : 'Sign in'}
+            </button>
+          </>
+        )}
       </p>
     </form>
   );

@@ -7,12 +7,10 @@ import type { Asset } from '@/lib/nodd/types';
 import { Thumb } from './Media';
 import { StatusPill } from './ui';
 
-/** Assets this person may see: team sees all, a client sees only their brand. */
+/** Assets this person may see. The server already sends only the clients they are allowed to see. */
 export function useVisibleAssets() {
   const { assets, people, meId } = useNodd();
-  const me = people.find((p) => p.id === meId);
-  if (!me) return [];
-  return me.role === 'team' ? assets : assets.filter((a) => a.brandId === me.clientId);
+  return people.some((p) => p.id === meId) ? assets : [];
 }
 
 export function AssetCard({ asset, compact = false }: { asset: Asset; compact?: boolean }) {

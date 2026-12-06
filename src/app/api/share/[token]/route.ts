@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { serializeAsset, serializeBrand, serializeComment, serializePerson } from '@/lib/nodd/server-helpers';
 import { AssetModel, BrandModel, CommentModel, EventModel, WorkspaceModel } from '@/models';
+import { notifyTeam } from '@/lib/nodd/notify';
 
 export async function GET(_req: Request, context: { params: Promise<{ token: string }> }) {
   try {
@@ -19,7 +20,8 @@ export async function GET(_req: Request, context: { params: Promise<{ token: str
 
     return NextResponse.json({
       found: true,
-      members: (workspace?.members ?? []).map(serializePerson),
+      // names and colours only: a public link must not reveal who works on which client
+      members: (workspace?.members ?? []).map((m: unknown) => ({ ...serializePerson(m), brandIds: [], clientId: undefined })),
       brand: brand ? serializeBrand(brand) : { id: String(asset.brandId), name: 'Brand', color: '#7C3AED', tagline: '' },
       asset: serializeAsset(asset),
       comments: comments.map(serializeComment),
@@ -66,6 +68,14 @@ export async function POST(req: Request, context: { params: Promise<{ token: str
           actorName: name || 'Client',
           body: `${isFix ? 'asked for a fix' : 'commented'}: “${String(text).slice(0, 60)}”`,
         });
+        const who = String(name || 'Client');
+        await notifyTeam(
+          req,
+          asset,
+          `${isFix ? 'Change requested' : 'New comment'} on ${asset.title}`,
+          `${who} ${isFix ? 'asked for a change' : 'commented'} on “${asset.title}”`,
+          `“${String(text).slice(0, 400)}”`,
+        );
       }
 
       return NextResponse.json({ ok: true });
@@ -73,6 +83,9 @@ export async function POST(req: Request, context: { params: Promise<{ token: str
 
     if (body.action === 'decide') {
       const { name, kind, note } = body;
+      if (!['approved', 'changes', 'rejected'].includes(kind)) {
+        return NextResponse.json({ error: 'Invalid decision' }, { status: 400 });
+      }
       const latest = asset.versions[asset.versions.length - 1];
       if (latest) {
         latest.decision = {
@@ -93,6 +106,16 @@ export async function POST(req: Request, context: { params: Promise<{ token: str
         actorName: name || 'Client',
         body: note ? `${kind} with note: “${String(note).slice(0, 60)}”` : kind,
       });
+
+      const who = String(name || 'Client');
+      const verb = kind === 'approved' ? 'approved ✅' : kind === 'rejected' ? 'rejected' : 'asked for changes on';
+      await notifyTeam(
+        req,
+        asset,
+        `${who} ${verb} ${asset.title}`,
+        `${who} ${verb} “${asset.title}” (V${asset.versions.length})`,
+        note ? `Note: “${String(note).slice(0, 400)}”` : 'No note was added.',
+      );
 
       return NextResponse.json({ ok: true });
     }

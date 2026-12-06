@@ -13,6 +13,9 @@ export async function POST(req: Request) {
     if (!myName) return NextResponse.json({ error: 'Your name is required.' }, { status: 400 });
 
     await connectDB();
+    // one team per account: a second team would make the role checks ambiguous
+    const current = await WorkspaceModel.findOne({ 'members.userId': session.userId }, { _id: 1 }).lean<{ _id: unknown }>();
+    if (current) return NextResponse.json({ workspaceId: String(current._id) });
 
     if (action === 'create') {
       if (!teamName) return NextResponse.json({ error: 'Team name is required.' }, { status: 400 });
@@ -23,8 +26,10 @@ export async function POST(req: Request) {
           {
             userId: session.userId,
             name: String(myName).trim(),
-            title: 'Lead',
+            title: 'Owner',
             color: pickMemberColor(0),
+            role: 'owner',
+            brandIds: [],
           },
         ],
       });
@@ -49,6 +54,9 @@ export async function POST(req: Request) {
           name: String(myName).trim(),
           title: 'Team',
           color: pickMemberColor(ws.members.length),
+          // joining with the code makes you an employee with no clients until the owner assigns some
+          role: 'employee',
+          brandIds: [],
         });
         await ws.save();
       }

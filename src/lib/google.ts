@@ -4,6 +4,12 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 // Setup: Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web).
 
 export const STATE_COOKIE = 'nodd_oauth_state';
+export const NEXT_COOKIE = 'nodd_oauth_next';
+
+/** Only same-site paths, so the sign-in can never bounce someone to another website. */
+export function safeNext(next: string | null | undefined) {
+  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') && next.length < 300 ? next : '/';
+}
 const GOOGLE_JWKS = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 
 export function googleConfig() {

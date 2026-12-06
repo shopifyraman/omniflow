@@ -1,9 +1,16 @@
+import type { MemberRole } from './roles';
+
 export type Role = 'team' | 'client';
 
 export interface Person {
   id: string;
   name: string;
+  /** which side of the review this person is on */
   role: Role;
+  /** their exact role in the team */
+  access: MemberRole;
+  /** clients (brands) they work on or belong to */
+  brandIds: string[];
   title: string;
   clientId?: string; // set for client-side people
   color: string;

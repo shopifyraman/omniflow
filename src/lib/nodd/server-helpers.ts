@@ -1,7 +1,9 @@
+import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { getSession } from '@/lib/auth';
-import { WorkspaceModel } from '@/models';
+import { BrandModel, WorkspaceModel } from '@/models';
 import type { Asset, Brand, Comment, FeedEvent, Person } from './types';
+import { can, canSeeBrand, isClientRole, isMemberRole, visibleBrandIds, type Action, type MemberRole } from './roles';
 
 const MEMBER_COLORS = ['#7C3AED', '#059669', '#D97706', '#0891B2', '#BE123C', '#4F46E5', '#C2410C', '#2563EB'];
 
@@ -16,21 +18,88 @@ export function generateJoinCode(): string {
   return code;
 }
 
-/** Loads the authenticated user's session and first workspace, or null if not in one. */
-export async function requireUser() {
-  const session = await getSession();
-  if (!session) return null;
-  await connectDB();
-  const ws = await WorkspaceModel.findOne({ 'members.userId': session.userId }).lean();
-  return { session, workspace: ws };
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+/**
+ * Teams made before roles existed have members with no role. The first member (who made the team)
+ * becomes the owner; everyone else becomes an employee who keeps access to every existing client,
+ * so nobody loses what they could see before.
+ */
+async function upgradeLegacyMembers(ws: any) {
+  if (ws.members.every((m: any) => isMemberRole(m.role))) return ws;
+  const brands = await BrandModel.find({ workspaceId: String(ws._id) }, { _id: 1 }).lean();
+  const allBrandIds = brands.map((b: any) => String(b._id));
+  const members = ws.members.map((m: any, i: number) =>
+    isMemberRole(m.role)
+      ? m
+      : { ...m, role: i === 0 ? 'owner' : 'employee', brandIds: i === 0 ? [] : allBrandIds },
+  );
+  await WorkspaceModel.updateOne({ _id: ws._id }, { $set: { members } });
+  return { ...ws, members };
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
+export interface MemberCtx {
+  session: { userId: string; email: string };
+  workspace: any;
+  wsId: string;
+  member: any;
+  role: MemberRole;
+  brandIds: string[];
+  /** null = all brands */
+  visible: string[] | null;
+  canSee: (brandId: string) => boolean;
+  can: (action: Action) => boolean;
+}
+
+/** Uploaded files live under /uploads; older pieces may point to an https URL. */
+export function isMediaSrc(src: unknown): src is string {
+  return typeof src === 'string' && (src.startsWith('/uploads/') || /^https:\/\//.test(src)) && src.length < 2000;
+}
+
+export const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
+
+/**
+ * Loads the signed-in person, their team and their role.
+ * Returns a NextResponse (401/403) when they are not signed in or not in a team: return it as is.
+ */
+export async function requireMember(): Promise<MemberCtx | NextResponse> {
+  const session = await getSession();
+  if (!session) return fail('Please sign in.', 401);
+  await connectDB();
+  let ws: any = await WorkspaceModel.findOne({ 'members.userId': session.userId }).lean();
+  if (!ws) return fail('You are not part of a team yet.', 403);
+  ws = await upgradeLegacyMembers(ws);
+  const member = ws.members.find((m: any) => m.userId === session.userId);
+  const role = member.role as MemberRole;
+  const brandIds = (member.brandIds ?? []).map(String);
+  return {
+    session,
+    workspace: ws,
+    wsId: String(ws._id),
+    member,
+    role,
+    brandIds,
+    visible: visibleBrandIds(role, brandIds),
+    canSee: (brandId: string) => canSeeBrand(role, brandIds, brandId),
+    can: (action: Action) => can(role, action),
+  };
+}
+
+/** Mongo filter for the brands a member may see. */
+export function brandFilter(ctx: MemberCtx) {
+  return ctx.visible === null ? {} : { brandId: { $in: ctx.visible } };
+}
+
 export function serializePerson(m: any): Person {
+  const access: MemberRole = isMemberRole(m.role) ? m.role : 'employee';
+  const brandIds = (m.brandIds ?? []).map(String);
   return {
     id: String(m.userId),
     name: m.name,
-    role: 'team',
+    role: isClientRole(access) ? 'client' : 'team',
+    access,
+    brandIds,
+    clientId: isClientRole(access) ? brandIds[0] : undefined,
     title: m.title ?? '',
     color: m.color ?? '#7C3AED',
   };
@@ -74,7 +143,7 @@ export function serializeAsset(a: any): Asset {
         decision: v.decision
           ? {
               kind: v.decision.kind,
-              by: `guest:${v.decision.by}`,
+              by: v.decision.byUserId ? String(v.decision.byUserId) : `guest:${v.decision.by}`,
               at: new Date(v.decision.at).toISOString(),
               note: v.decision.note ?? undefined,
             }

@@ -224,14 +224,22 @@ export const useNodd = create<State>()((set, get) => ({
     await api(`/api/comments/${commentId}`, { method: 'DELETE' });
   },
 
-  decide: async (_assetId, kind, _by, note) => {
+  decide: async (assetId, kind, _by, note) => {
     const g = get().guest;
-    if (!g) return;
-    await api(`/api/share/${g.token}`, {
+    if (g) {
+      await api(`/api/share/${g.token}`, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'decide', name: g.name, kind, note }),
+      });
+      await get().loadGuest(g.token);
+      return;
+    }
+    // a signed-in client
+    await api(`/api/assets/${assetId}/decision`, {
       method: 'POST',
-      body: JSON.stringify({ action: 'decide', name: g.name, kind, note }),
+      body: JSON.stringify({ kind, note }),
     });
-    await get().loadGuest(g.token);
+    await get().refresh();
   },
 
   share: async (assetId) => {
@@ -290,8 +298,8 @@ export function personColor(people: Person[], by: string) {
   return GUEST_COLORS[Math.abs(h) % GUEST_COLORS.length];
 }
 
-export function isClientSide(_people: Person[], by: string) {
-  return by.startsWith('guest:');
+export function isClientSide(people: Person[], by: string) {
+  return by.startsWith('guest:') || people.find((p) => p.id === by)?.role === 'client';
 }
 
 export function ago(iso: string) {
