@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { SESSION_COOKIE_OPTIONS, getSession } from '@/lib/auth';
 import { connectDB } from '@/lib/mongodb';
 import {
   brandFilter,
@@ -12,7 +12,8 @@ import {
   serializePerson,
 } from '@/lib/nodd/server-helpers';
 import { isClientRole, isMemberRole } from '@/lib/nodd/roles';
-import { AssetModel, BrandModel, BriefModel, CommentModel, EventModel, WorkspaceModel } from '@/models';
+import { AssetModel, BrandModel, BriefModel, CommentModel, EventModel, InviteModel, UserModel, WorkspaceModel } from '@/models';
+import { ROLE_LABEL, type MemberRole } from '@/lib/nodd/roles';
 
 export async function GET() {
   try {
@@ -20,8 +21,39 @@ export async function GET() {
     if (!session) return NextResponse.json({ phase: 'signed_out' });
 
     await connectDB();
+    if (!(await UserModel.exists({ _id: session.userId }))) {
+      const res = NextResponse.json({ phase: 'signed_out' });
+      res.cookies.set({ ...SESSION_COOKIE_OPTIONS, value: '', maxAge: 0 });
+      return res;
+    }
     const inTeam = await WorkspaceModel.exists({ 'members.userId': session.userId });
-    if (!inTeam) return NextResponse.json({ phase: 'no_team', meId: session.userId, email: session.email });
+    if (!inTeam) {
+      // invites sent to this email, so someone who signed up on their own can still join the right team
+      const open = await InviteModel.find({ email: session.email.toLowerCase(), acceptedAt: null, expiresAt: { $gt: new Date() } })
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .lean<{ _id: unknown; workspaceId: string; role: MemberRole; brandIds: string[]; invitedByName: string; name: string }[]>();
+      const [teams, brandDocs] = await Promise.all([
+        WorkspaceModel.find({ _id: { $in: open.map((i) => i.workspaceId) } }, { name: 1 }).lean<{ _id: unknown; name: string }[]>(),
+        BrandModel.find({ _id: { $in: open.flatMap((i) => i.brandIds ?? []) } }, { name: 1 }).lean<{ _id: unknown; name: string }[]>(),
+      ]);
+      const teamName = new Map(teams.map((t) => [String(t._id), t.name]));
+      const brandName = new Map(brandDocs.map((b) => [String(b._id), b.name]));
+      return NextResponse.json({
+        phase: 'no_team',
+        meId: session.userId,
+        email: session.email,
+        invites: open.map((i) => ({
+          id: String(i._id),
+          teamName: teamName.get(i.workspaceId) ?? 'a team',
+          roleLabel: ROLE_LABEL[i.role] ?? i.role,
+          role: i.role,
+          invitedBy: i.invitedByName,
+          name: i.name ?? '',
+          brands: (i.brandIds ?? []).map((b) => brandName.get(String(b))).filter(Boolean),
+        })),
+      });
+    }
 
     const ctx = await requireMember();
     if (ctx instanceof NextResponse) return ctx;

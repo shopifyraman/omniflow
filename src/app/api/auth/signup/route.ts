@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { connectDB } from '@/lib/mongodb';
 import { UserModel } from '@/models';
-import { signSession, SESSION_COOKIE_OPTIONS } from '@/lib/auth';
+import { sessionCookie, signSession } from '@/lib/auth';
 
 export async function POST(req: Request) {
   try {
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
 
     const token = await signSession({ userId: String(user._id), email: user.email });
     const res = NextResponse.json({ userId: String(user._id), email: user.email });
-    res.cookies.set({ ...SESSION_COOKIE_OPTIONS, value: token });
+    res.cookies.set(sessionCookie(token));
     return res;
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });

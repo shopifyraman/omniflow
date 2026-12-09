@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ArrowRight, CheckCircle2, KeyRound } from 'lucide-react';
-import { NoddLogo } from '@/components/nodd/Logo';
+import { BrandLogo } from '@/components/nodd/Logo';
 import { Btn, Field, inputCls } from '@/components/nodd/ui';
 
 function ResetForm() {
@@ -70,7 +70,7 @@ function ResetForm() {
     <form onSubmit={submit}>
       <KeyRound className="size-7 text-violet" />
       <h1 className="mt-3 font-display text-2xl font-bold">Set a new password</h1>
-      <p className="mt-1 text-sm text-mute">Choose a new password for your Nodd account.</p>
+      <p className="mt-1 text-sm text-mute">Choose a new password for your Social Share account.</p>
 
       <div className="mt-6 space-y-4">
         <Field label="New password" hint="At least 6 characters.">
@@ -111,7 +111,7 @@ export default function ResetPasswordPage() {
     <div className="grain flex min-h-screen flex-col items-center justify-center bg-paper px-6 py-12">
       <div className="mb-8">
         <Link href="/">
-          <NoddLogo size={32} />
+          <BrandLogo size={32} />
         </Link>
       </div>
       <div className="w-full max-w-md rounded-[28px] border border-line bg-card p-6 shadow-card md:p-8">

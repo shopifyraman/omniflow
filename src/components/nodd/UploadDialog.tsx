@@ -214,7 +214,7 @@ export function UploadDialog({
                 ))}
               </select>
             </Field>
-            <Field label="Need the nod by">
+            <Field label="Need approval by">
               <input type="date" className={inputCls} value={due} onChange={(e) => setDue(e.target.value)} />
             </Field>
             <Field label="Format">

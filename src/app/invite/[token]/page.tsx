@@ -3,7 +3,7 @@
 import { use, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, MailWarning, UsersRound } from 'lucide-react';
-import { NoddLogo } from '@/components/nodd/Logo';
+import { BrandLogo } from '@/components/nodd/Logo';
 import { useSession } from '@/components/nodd/Shell';
 import { Btn, Field, Splash, inputCls } from '@/components/nodd/ui';
 import { AuthForm } from '@/components/nodd/Welcome';
@@ -14,6 +14,7 @@ interface InviteInfo {
   email?: string;
   name?: string;
   roleLabel?: string;
+  role?: string;
   teamName?: string;
   invitedBy?: string;
   brands?: string[];
@@ -65,7 +66,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   return (
     <div className="grain min-h-screen bg-paper">
       <div className="mx-auto max-w-md px-6 py-10">
-        <NoddLogo size={30} />
+        <BrandLogo size={30} />
 
         {!info.valid ? (
           <div className="mt-10 rounded-[28px] border border-line bg-card p-7 shadow-card">
@@ -93,7 +94,12 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
 
             <div className="mt-5 rounded-[28px] border border-line bg-card p-6 shadow-card md:p-7">
               {phase === 'signed_out' ? (
-                <AuthForm initialEmail={info.email} initialMode="up" next={`/invite/${token}`} />
+                <AuthForm
+                  initialEmail={info.email}
+                  initialMode="up"
+                  initialSide={info.role === 'client' || info.role === 'client_viewer' ? 'client' : 'team'}
+                  next={`/invite/${token}`}
+                />
               ) : wrongEmail ? (
                 <div>
                   <h2 className="font-display text-xl font-bold">Wrong account</h2>

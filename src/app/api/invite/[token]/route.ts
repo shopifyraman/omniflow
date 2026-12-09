@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { connectDB } from '@/lib/mongodb';
 import { hashInviteToken } from '@/lib/nodd/invites';
-import { pickMemberColor } from '@/lib/nodd/server-helpers';
-import { ROLE_LABEL, isClientRole, type MemberRole } from '@/lib/nodd/roles';
+import { acceptInvite } from '@/lib/nodd/accept-invite';
+import { ROLE_LABEL, type MemberRole } from '@/lib/nodd/roles';
 import { BrandModel, InviteModel, WorkspaceModel } from '@/models';
 
 async function findOpenInvite(token: string) {
@@ -48,47 +48,9 @@ export async function POST(req: Request, context: { params: Promise<{ token: str
     const { token } = await context.params;
     const invite = await findOpenInvite(token);
     if (!invite) return NextResponse.json({ error: 'This invite is invalid, used or expired.' }, { status: 400 });
-    if (session.email.toLowerCase() !== invite.email) {
-      return NextResponse.json(
-        { error: `This invite is for ${invite.email}. Sign out and sign in with that email.` },
-        { status: 403 },
-      );
-    }
-
     const { name } = await req.json().catch(() => ({ name: '' }));
-    const myName = String(name || invite.name || session.email.split('@')[0]).trim().slice(0, 80);
-
-    const other = await WorkspaceModel.findOne({ 'members.userId': session.userId }, { _id: 1 }).lean<{ _id: unknown }>();
-    if (other && String(other._id) !== invite.workspaceId) {
-      return NextResponse.json({ error: 'This account is already in another team.' }, { status: 409 });
-    }
-    if (other) {
-      invite.acceptedAt = new Date();
-      await invite.save();
-      return NextResponse.json({ ok: true });
-    }
-
-    // keep only clients that still exist
-    const brands = await BrandModel.find({ workspaceId: invite.workspaceId, _id: { $in: invite.brandIds } }, { _id: 1 }).lean();
-    const brandIds = brands.map((b) => String(b._id));
-    if (isClientRole(invite.role as MemberRole) && !brandIds.length) {
-      return NextResponse.json({ error: 'The client for this invite was removed. Ask for a new invite.' }, { status: 400 });
-    }
-
-    const ws = await WorkspaceModel.findById(invite.workspaceId);
-    if (!ws) return NextResponse.json({ error: 'This team no longer exists.' }, { status: 404 });
-    ws.members.push({
-      userId: session.userId,
-      name: myName,
-      title: ROLE_LABEL[invite.role as MemberRole],
-      color: pickMemberColor(ws.members.length),
-      role: invite.role,
-      brandIds,
-    });
-    await ws.save();
-
-    invite.acceptedAt = new Date();
-    await invite.save();
+    const failed = await acceptInvite(session, invite, name);
+    if (failed) return NextResponse.json({ error: failed.error }, { status: failed.status });
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });

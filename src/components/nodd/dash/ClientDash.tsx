@@ -58,7 +58,7 @@ export function ClientDash() {
                 <p className="text-sm text-paper/60">
                   {canDecide
                     ? 'Open each one, pin what to change, then approve or send it back.'
-                    : 'You can watch and comment. Your colleague with approval rights gives the final nod.'}
+                    : 'You can watch and comment. Your colleague with approval rights gives the final approval.'}
                 </p>
               </div>
             </div>

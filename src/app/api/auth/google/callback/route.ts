@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { connectDB } from '@/lib/mongodb';
 import { UserModel } from '@/models';
-import { SESSION_COOKIE_OPTIONS, signSession } from '@/lib/auth';
+import { sessionCookie, signSession } from '@/lib/auth';
 import { NEXT_COOKIE, STATE_COOKIE, appUrl, exchangeCode, googleConfig, safeNext } from '@/lib/google';
 
 /** Step 2: Google sends the user back here with a one-time code. */
@@ -42,7 +42,7 @@ export async function GET(req: Request) {
 
     const token = await signSession({ userId: String(user._id), email: user.email });
     const res = NextResponse.redirect(`${base}${next}`);
-    res.cookies.set({ ...SESSION_COOKIE_OPTIONS, value: token });
+    res.cookies.set(sessionCookie(token));
     res.cookies.set({ name: STATE_COOKIE, value: '', path: '/', maxAge: 0 });
     res.cookies.set({ name: NEXT_COOKIE, value: '', path: '/', maxAge: 0 });
     return res;

@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { connectDB } from '@/lib/mongodb';
-import { generateJoinCode, pickMemberColor } from '@/lib/nodd/server-helpers';
-import { BrandModel, WorkspaceModel } from '@/models';
+import { fail, generateJoinCode, pickMemberColor, requireMember } from '@/lib/nodd/server-helpers';
+import { WorkspaceModel } from '@/models';
 
 export async function POST(req: Request) {
   try {
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     if (action === 'create') {
       if (!teamName) return NextResponse.json({ error: 'Team name is required.' }, { status: 400 });
       const ws = await WorkspaceModel.create({
-        name: String(teamName).trim(),
+        name: String(teamName).trim().slice(0, 80),
         joinCode: generateJoinCode(),
         members: [
           {
@@ -32,12 +32,6 @@ export async function POST(req: Request) {
             brandIds: [],
           },
         ],
-      });
-      await BrandModel.create({
-        workspaceId: String(ws._id),
-        name: String(teamName).trim(),
-        color: '#7C3AED',
-        tagline: 'Default brand',
       });
       return NextResponse.json({ workspaceId: String(ws._id) });
     }
@@ -64,6 +58,22 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ error: 'Invalid action.' }, { status: 400 });
+  } catch (err) {
+    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+  }
+}
+
+/** Owner only: rename the team (the agency name everyone sees). */
+export async function PATCH(req: Request) {
+  try {
+    const ctx = await requireMember();
+    if (ctx instanceof NextResponse) return ctx;
+    if (ctx.role !== 'owner') return fail('Only the owner can rename the team.', 403);
+    const { name } = await req.json();
+    const clean = String(name ?? '').trim().slice(0, 80);
+    if (!clean) return fail('Team name is required.', 400);
+    await WorkspaceModel.updateOne({ _id: ctx.wsId }, { $set: { name: clean } });
+    return NextResponse.json({ ok: true, name: clean });
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

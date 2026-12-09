@@ -195,7 +195,9 @@ const COLORS = ['#7C3AED', '#059669', '#D97706', '#0891B2', '#BE123C', '#4F46E5'
 
 /** Edit a client. `clientMode` = the client editing their own contacts and brand kit. */
 export function EditClientDialog({ brand, clientMode = false, onClose }: { brand: Brand; clientMode?: boolean; onClose: () => void }) {
-  const { updateBrand, people, meId } = useNodd();
+  const { updateBrand, deleteBrand, people, meId, assets } = useNodd();
+  const router = useRouter();
+  const hasWork = assets.some((a) => a.brandId === brand.id);
   const me = people.find((p) => p.id === meId);
   const [f, setF] = useState({
     name: brand.name,
@@ -332,7 +334,30 @@ export function EditClientDialog({ brand, clientMode = false, onClose }: { brand
         )}
 
         {err && <p className="text-sm font-medium text-stop">{err}</p>}
-        <div className="flex justify-end gap-2 border-t border-line pt-4">
+        <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
+          {!clientMode && me?.access === 'owner' && (
+            <button
+              type="button"
+              className="mr-auto text-xs font-semibold text-stop hover:underline"
+              title={hasWork ? 'Clients with posts can only be archived' : 'Delete this client'}
+              onClick={async () => {
+                if (hasWork) {
+                  setErr('This client has posts. Set Status to Archived instead, so the history is kept.');
+                  return;
+                }
+                if (!confirm(`Delete ${brand.name}? This cannot be undone.`)) return;
+                try {
+                  await deleteBrand(brand.id);
+                  onClose();
+                  router.push('/clients');
+                } catch (x) {
+                  setErr((x as Error).message);
+                }
+              }}
+            >
+              Delete client
+            </button>
+          )}
           <Btn type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Btn>

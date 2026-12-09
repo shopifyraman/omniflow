@@ -19,11 +19,11 @@ export interface SessionPayload {
 }
 
 /** Signs a JWT for the authenticated user. */
-export async function signSession(payload: SessionPayload): Promise<string> {
+export async function signSession(payload: SessionPayload, remember = false): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime('30d')
+    .setExpirationTime(remember ? '30d' : '12h')
     .sign(getSecret());
 }
 
@@ -41,6 +41,15 @@ export async function getSession(): Promise<SessionPayload | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Cookie settings for a new login. Without "keep me signed in" the cookie has no max-age,
+ * so it ends when the browser closes and the next visit asks for a login again.
+ */
+export function sessionCookie(value: string, remember = false) {
+  const { maxAge, ...rest } = SESSION_COOKIE_OPTIONS;
+  return remember ? { ...rest, maxAge, value } : { ...rest, value };
 }
 
 export const SESSION_COOKIE_OPTIONS = {

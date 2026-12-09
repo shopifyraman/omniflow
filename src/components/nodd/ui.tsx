@@ -25,7 +25,7 @@ export function Avatar({ name, color, size = 28, ring = false }: { name: string;
 
 // ---------- status ----------
 export const STATUS_META: Record<Status, { label: string; dot: string; chip: string; icon: typeof Eye }> = {
-  in_review: { label: 'Waiting for nod', dot: 'bg-amber', chip: 'bg-amber/15 text-[#8a5a00]', icon: Eye },
+  in_review: { label: 'Waiting for approval', dot: 'bg-amber', chip: 'bg-amber/15 text-[#8a5a00]', icon: Eye },
   changes: { label: 'Changes asked', dot: 'bg-coral', chip: 'bg-coral/15 text-[#b23a1f]', icon: PenLine },
   approved: { label: 'Approved', dot: 'bg-go', chip: 'bg-go/15 text-go', icon: CircleCheck },
   rejected: { label: 'Rejected', dot: 'bg-stop', chip: 'bg-stop/12 text-stop', icon: CircleX },

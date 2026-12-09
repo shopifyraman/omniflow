@@ -33,7 +33,7 @@ import {
 import { ago, fmtTime, isClientSide, personColor, personName, useNodd } from '@/lib/nodd/store';
 import { REACTIONS, REASONS, type Comment, type Person, type Pin } from '@/lib/nodd/types';
 import { can, isTeamRole } from '@/lib/nodd/roles';
-import { NoddMark } from './Logo';
+import { BrandMark } from './Logo';
 import { StageMedia, useResolved } from './Media';
 import { UploadDialog } from './UploadDialog';
 import { Avatar, Btn, Modal, StatusPill, inputCls } from './ui';
@@ -243,7 +243,7 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
       {/* ---------- top bar ---------- */}
       <header className="flex flex-wrap items-center gap-3 border-b border-white/8 px-4 py-3">
         {guest ? (
-          <NoddMark size={30} className="rounded-lg bg-paper p-0.5" />
+          <BrandMark size={30} className="rounded-lg bg-paper p-0.5" />
         ) : (
           <Link href="/" className="rounded-xl p-2 text-white/60 hover:bg-white/10 hover:text-white" aria-label="Back">
             <ArrowLeft className="size-5" />
@@ -470,7 +470,7 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
               </div>
             ) : (
               <p className="text-sm text-mute">
-                {isLatest ? 'Waiting for the client’s nod on this version.' : 'No decision was recorded on this version.'}
+                {isLatest ? 'Waiting for the client’s approval on this version.' : 'No decision was recorded on this version.'}
               </p>
             )}
             {asset.caption && (

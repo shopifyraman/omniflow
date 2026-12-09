@@ -1,4 +1,5 @@
 import { mailEnabled, noddEmail, sendMail } from './mail';
+import { APP_NAME } from './brand';
 
 /** Sends a password reset link through the shared Gmail SMTP setup (SMTP_USER / SMTP_PASS). */
 export async function sendPasswordResetEmail(to: string, resetUrl: string): Promise<void> {
@@ -9,5 +10,5 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string): Prom
     cta: 'Set a new password',
     url: resetUrl,
   });
-  await sendMail(to, 'Reset your Nodd password', html, text);
+  await sendMail(to, `Reset your ${APP_NAME} password`, html, text);
 }

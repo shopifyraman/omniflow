@@ -12,6 +12,8 @@ export interface NewVersionInput {
   unlock?: boolean;
 }
 
+export type LoginSide = 'team' | 'client';
+
 export type Phase = 'loading' | 'signed_out' | 'no_team' | 'ready' | 'guest' | 'guest_missing';
 
 interface Workspace {
@@ -20,8 +22,21 @@ interface Workspace {
   joinCode: string;
 }
 
+export interface PendingInvite {
+  id: string;
+  teamName: string;
+  roleLabel: string;
+  role: string;
+  invitedBy: string;
+  name: string;
+  brands: string[];
+}
+
 interface State {
   phase: Phase;
+  pendingInvites: PendingInvite[];
+  /** which login screen was used, so first-time setup can start on the right step */
+  loginSide: LoginSide;
   email: string | null;
   meId: string | null;
   workspace: Workspace | null;
@@ -35,11 +50,12 @@ interface State {
 
   init: () => () => void;
   refresh: () => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string, opts?: { side?: LoginSide; remember?: boolean }) => Promise<void>;
   signUp: (email: string, password: string) => Promise<{ needsConfirm: boolean }>;
   signOut: () => Promise<void>;
   createTeam: (teamName: string, myName: string) => Promise<void>;
   joinTeam: (code: string, myName: string) => Promise<void>;
+  acceptPendingInvite: (id: string, myName: string) => Promise<void>;
 
   createAsset: (
     input: Pick<Asset, 'title' | 'brandId' | 'format' | 'channel' | 'caption' | 'due'> & { version: NewVersionInput; briefId?: string },
@@ -65,6 +81,8 @@ interface State {
   share: (assetId: string, by: string) => Promise<string>;
   addBrand: (name: string, tagline: string, extra?: Partial<Brand>) => Promise<string>;
   updateBrand: (id: string, fields: Partial<Brand>) => Promise<void>;
+  deleteBrand: (id: string) => Promise<void>;
+  renameTeam: (name: string) => Promise<void>;
   updateAsset: (id: string, fields: Partial<Pick<Asset, 'title' | 'caption' | 'due' | 'assigneeId'>>) => Promise<void>;
   createBrief: (input: Partial<Brief> & { title: string; brandId: string }) => Promise<void>;
   updateBrief: (id: string, fields: Partial<Pick<Brief, 'status' | 'assigneeId' | 'title' | 'details' | 'due'>>) => Promise<void>;
@@ -86,6 +104,8 @@ let started = false;
 
 export const useNodd = create<State>()((set, get) => ({
   phase: 'loading',
+  pendingInvites: [],
+  loginSide: 'team',
   email: null,
   meId: null,
   workspace: null,
@@ -117,6 +137,7 @@ export const useNodd = create<State>()((set, get) => ({
       comments?: Comment[];
       events?: FeedEvent[];
       briefs?: Brief[];
+      invites?: PendingInvite[];
     }>('/api/auth/me');
 
     if (data.phase === 'signed_out') {
@@ -125,7 +146,7 @@ export const useNodd = create<State>()((set, get) => ({
     }
 
     if (data.phase === 'no_team') {
-      set({ phase: 'no_team', meId: data.meId ?? null, email: data.email ?? null });
+      set({ phase: 'no_team', meId: data.meId ?? null, email: data.email ?? null, pendingInvites: data.invites ?? [] });
       return;
     }
 
@@ -143,11 +164,12 @@ export const useNodd = create<State>()((set, get) => ({
     });
   },
 
-  signIn: async (email, password) => {
+  signIn: async (email, password, opts = {}) => {
     await api('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, as: opts.side, remember: opts.remember }),
     });
+    if (opts.side) set({ loginSide: opts.side });
     await get().refresh();
   },
 
@@ -178,6 +200,11 @@ export const useNodd = create<State>()((set, get) => ({
       method: 'POST',
       body: JSON.stringify({ action: 'join', code, myName }),
     });
+    await get().refresh();
+  },
+
+  acceptPendingInvite: async (id, myName) => {
+    await api(`/api/invites/${id}/accept`, { method: 'POST', body: JSON.stringify({ name: myName }) });
     await get().refresh();
   },
 
@@ -295,6 +322,16 @@ export const useNodd = create<State>()((set, get) => ({
 
   updateBrand: async (id, fields) => {
     await api(`/api/brands/${id}`, { method: 'PATCH', body: JSON.stringify(fields) });
+    await get().refresh();
+  },
+
+  deleteBrand: async (id) => {
+    await api(`/api/brands/${id}`, { method: 'DELETE' });
+    await get().refresh();
+  },
+
+  renameTeam: async (name) => {
+    await api('/api/workspace', { method: 'PATCH', body: JSON.stringify({ name }) });
     await get().refresh();
   },
 

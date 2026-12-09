@@ -27,7 +27,7 @@ import { STATUS_META, StatusPill } from './ui';
 import type { Status } from '@/lib/nodd/types';
 
 const FLOW = [
-  { icon: Upload, who: 'Team', title: 'Upload', text: 'Drop the video or design. Pick the client, format and the date you need the nod by.' },
+  { icon: Upload, who: 'Team', title: 'Upload', text: 'Drop the video or design. Pick the client, format and the date you need approval by.' },
   { icon: Share2, who: 'Team', title: 'Share', text: 'Create a review link and send it — copy, or one tap to WhatsApp.' },
   { icon: MapPin, who: 'Client', title: 'Mark', text: 'Client clicks the exact spot (and second) and types the change. Each one lands on the fix list.' },
   { icon: Layers, who: 'Team', title: 'Fix', text: 'Tick each fix as done, then upload V2. Nodd notes “fixed 3 of 3” automatically.' },
@@ -59,7 +59,7 @@ const NEXT = [
   { icon: Brush, title: 'Draw on the frame', text: 'Circle or arrow on the image/video frame, saved with the comment.', tag: 'Soon' },
   { icon: WandSparkles, title: 'AI feedback summary', text: '“Client wants: bigger logo, shorter intro, warmer colour.” One line from 20 comments.', tag: 'Soon' },
   { icon: FileCheck2, title: 'Approval certificate', text: 'One-click PDF: final version, who approved, when — useful for invoices and disputes.', tag: 'Soon' },
-  { icon: UsersRound, title: 'Multiple approvers', text: 'Require both Marketing and Legal to nod before it counts as approved.', tag: 'Later' },
+  { icon: UsersRound, title: 'Multiple approvers', text: 'Require both Marketing and Legal to approve before it counts as approved.', tag: 'Later' },
   { icon: CalendarClock, title: 'Content calendar + auto-post', text: 'Once approved, schedule straight to Instagram / YouTube.', tag: 'Later' },
   { icon: Smartphone, title: 'Install as phone app', text: 'PWA so clients add Nodd to their home screen.', tag: 'Later' },
 ];
@@ -74,7 +74,7 @@ export function Guide() {
         {/* flow */}
         <section>
           <h2 className="mb-1 font-display text-2xl font-bold">The flow, in 5 steps</h2>
-          <p className="mb-6 text-mute">Steps 3 → 4 repeat until the client nods. Every round is a new version, nothing gets overwritten.</p>
+          <p className="mb-6 text-mute">Steps 3 → 4 repeat until the client approves. Every round is a new version, nothing gets overwritten.</p>
           <ol className="grid gap-3 md:grid-cols-5">
             {FLOW.map((s, i) => (
               <li key={s.title} className="relative rounded-3xl border border-line bg-card p-5 shadow-card">

@@ -1,6 +1,7 @@
 import { AssetModel, NotificationModel, UserModel, WorkspaceModel } from '@/models';
 import { appUrl } from '@/lib/google';
 import { noddEmail, sendMail } from '@/lib/mail';
+import { APP_NAME } from '@/lib/brand';
 import { canSeeBrand, isClientRole, isMemberRole, isTeamRole, type MemberRole } from './roles';
 
 /** Kinds of notification. A person can switch each one off (User.notifyPrefs.off). */
@@ -100,7 +101,7 @@ export async function notify(req: Request | null, input: NotifyInput) {
       .map((u) => u.email);
     if (!to.length) return;
     const base = req ? appUrl(req) : process.env.APP_URL || 'http://localhost:3000';
-    const { html, text } = noddEmail({ title: input.title, body: input.body ?? '', cta: 'Open in Nodd', url: `${base}${input.link}` });
+    const { html, text } = noddEmail({ title: input.title, body: input.body ?? '', cta: `Open ${APP_NAME}`, url: `${base}${input.link}` });
     await sendMail(to, input.title, html, text);
   } catch (err) {
     console.error('Notification failed:', err);
@@ -217,12 +218,12 @@ async function sendDigests(req: Request | null, workspaceId?: string) {
     const base = req ? appUrl(req) : process.env.APP_URL || 'http://localhost:3000';
     const lines = items.map((n) => `• ${n.title}`).join('\n');
     const { html, text } = noddEmail({
-      title: `Your Nodd day: ${items.length} update${items.length > 1 ? 's' : ''}`,
+      title: `Your ${APP_NAME} day: ${items.length} update${items.length > 1 ? 's' : ''}`,
       body: lines,
-      cta: 'Open Nodd',
+      cta: `Open ${APP_NAME}`,
       url: base,
     });
-    await sendMail(u.email, `Nodd daily digest · ${items.length} update${items.length > 1 ? 's' : ''}`, html.replace(/• /g, '<br>• '), text);
+    await sendMail(u.email, `${APP_NAME} daily digest · ${items.length} update${items.length > 1 ? 's' : ''}`, html.replace(/• /g, '<br>• '), text);
     sent++;
   }
   return sent;

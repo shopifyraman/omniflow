@@ -61,7 +61,8 @@ export function RoleChip({ role }: { role: MemberRole }) {
 }
 
 export function Team() {
-  const { workspace, refresh } = useNodd();
+  const { workspace, refresh, renameTeam } = useNodd();
+  const [renaming, setRenaming] = useState(false);
   const [data, setData] = useState<TeamData | null>(null);
   const [err, setErr] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -189,7 +190,15 @@ export function Team() {
   return (
     <div className="pb-16">
       <PageHead
-        kicker={workspace?.name}
+        kicker={
+          isOwner ? (
+            <button onClick={() => setRenaming(true)} className="inline-flex items-center gap-1.5 uppercase hover:text-ink" title="Rename your team">
+              {workspace?.name} <Pencil className="size-3" />
+            </button>
+          ) : (
+            workspace?.name
+          )
+        }
         title="Team"
         right={
           can(myRole, 'invite') && (
@@ -201,6 +210,7 @@ export function Team() {
       />
 
       <div className="space-y-10 px-6 md:px-10">
+        {isOwner && workspace?.joinCode && <JoinCode code={workspace.joinCode} />}
         {!isClientRole(myRole) && section('Your team', 'owner, managers and employees', team)}
         {section(isClientRole(myRole) ? 'People on your account' : 'Clients', 'people who review and approve', isClientRole(myRole) ? data.members : clients)}
 
@@ -239,6 +249,16 @@ export function Team() {
         )}
       </div>
 
+      {renaming && workspace && (
+        <RenameTeamDialog
+          current={workspace.name}
+          onClose={() => setRenaming(false)}
+          onSave={async (n) => {
+            await renameTeam(n);
+            setRenaming(false);
+          }}
+        />
+      )}
       {inviteOpen && <InviteDialog myRole={myRole} brands={data.brands} onClose={() => setInviteOpen(false)} onDone={load} />}
       {editing && (
         <EditMemberDialog
@@ -475,5 +495,69 @@ export function EditMemberDialog({ member, brands, onClose, onSaved }: { member:
         </div>
       </form>
     </Modal>
+  );
+}
+
+function RenameTeamDialog({ current, onClose, onSave }: { current: string; onClose: () => void; onSave: (name: string) => Promise<void> }) {
+  const [name, setName] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  return (
+    <Modal open onClose={onClose} title="Rename your team">
+      <form
+        className="space-y-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setErr('');
+          try {
+            await onSave(name.trim());
+          } catch (x) {
+            setErr((x as Error).message);
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label="Agency / team name" hint="Everyone in the team and your clients see this name.">
+          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+        </Field>
+        {err && <p className="text-sm font-medium text-stop">{err}</p>}
+        <div className="flex justify-end gap-2">
+          <Btn type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Btn>
+          <Btn type="submit" variant="ink" disabled={busy || !name.trim()}>
+            {busy ? 'Saving…' : 'Save'}
+          </Btn>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Owner only: a code teammates type after sign-up to join as employees (clients use invites). */
+function JoinCode({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <section className="flex flex-wrap items-center gap-4 rounded-3xl border border-line bg-card px-5 py-4">
+      <div className="min-w-[220px] flex-1">
+        <p className="font-semibold">Team join code</p>
+        <p className="text-xs text-mute">
+          Teammates sign up, pick “I work at an agency” and type this. They join as employees; then you assign their clients. Clients
+          always come by invite.
+        </p>
+      </div>
+      <button
+        onClick={() => {
+          navigator.clipboard.writeText(code);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        }}
+        className="flex items-center gap-3 rounded-2xl bg-paper px-4 py-2.5 font-mono text-lg font-bold tracking-[0.2em] hover:bg-lime/40"
+      >
+        {code}
+        {copied ? <Check className="size-4 text-go" /> : <Copy className="size-4 text-mute" />}
+      </button>
+    </section>
   );
 }

@@ -4,6 +4,7 @@ import { INVITE_DAYS, isEmail, newInviteToken } from '@/lib/nodd/invites';
 import { ROLE_LABEL, invitableRoles, isClientRole, isMemberRole } from '@/lib/nodd/roles';
 import { appUrl } from '@/lib/google';
 import { mailEnabled, noddEmail, sendMail } from '@/lib/mail';
+import { APP_NAME } from '@/lib/brand';
 import { BrandModel, InviteModel, UserModel } from '@/models';
 
 /** Invite someone by email with a role and the clients they may see. */
@@ -57,11 +58,11 @@ export async function POST(req: Request) {
         const forWhat = brands.length ? ` for ${brands.map((b) => b.name).join(', ')}` : '';
         const { html, text } = noddEmail({
           title: `${ctx.member.name} invited you to ${ctx.workspace.name}`,
-          body: `You're invited as ${ROLE_LABEL[role]}${forWhat} on Nodd, where the team shares work and you can comment and approve in one place. The link works for ${INVITE_DAYS} days.`,
+          body: `You're invited as ${ROLE_LABEL[role]}${forWhat} on ${APP_NAME}, where the team shares work and you can comment and approve in one place. The link works for ${INVITE_DAYS} days.`,
           cta: 'Accept invite',
           url: link,
         });
-        await sendMail(email, `You're invited to ${ctx.workspace.name} on Nodd`, html, text);
+        await sendMail(email, `You're invited to ${ctx.workspace.name} on ${APP_NAME}`, html, text);
         emailed = true;
       } catch (err) {
         console.error('Invite email failed:', err);
