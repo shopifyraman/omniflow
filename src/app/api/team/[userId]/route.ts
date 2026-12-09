@@ -9,6 +9,7 @@ interface RawMember {
   title?: string;
   brandIds?: string[];
   phone?: string;
+  skills?: string;
 }
 
 const ownerCount = (members: RawMember[]) => members.filter((m) => m.role === 'owner').length;
@@ -45,6 +46,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ userId: s
     }
     if (body.title !== undefined) member.title = String(body.title).trim().slice(0, 60);
     if (body.phone !== undefined) member.phone = String(body.phone).trim().slice(0, 30);
+    if (body.skills !== undefined) member.skills = String(body.skills).trim().slice(0, 200);
 
     if (isClientRole(member.role as never) && !(member.brandIds ?? []).length) {
       return fail('A client must belong to at least one brand.', 400);

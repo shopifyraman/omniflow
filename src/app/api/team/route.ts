@@ -11,6 +11,7 @@ interface RawMember {
   role?: MemberRole;
   brandIds?: string[];
   phone?: string;
+  skills?: string;
   createdAt?: Date;
 }
 
@@ -65,6 +66,7 @@ export async function GET() {
           title: m.title ?? '',
           color: m.color ?? '#7C3AED',
           phone: m.phone ?? '',
+          skills: m.skills ?? '',
           // only show clients the viewer can see
           brandIds: (m.brandIds ?? []).map(String).filter((b) => canSeeBrand(ctx.role, ctx.brandIds, b)),
           joinedAt: m.createdAt ? new Date(m.createdAt).toISOString() : null,

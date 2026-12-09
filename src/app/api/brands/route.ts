@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { fail, pickMemberColor, requireMember } from '@/lib/nodd/server-helpers';
+import { readBrandFields } from '@/lib/nodd/brand-fields';
 import { BrandModel, WorkspaceModel } from '@/models';
 
 export async function POST(req: Request) {
@@ -8,15 +9,18 @@ export async function POST(req: Request) {
     if (ctx instanceof NextResponse) return ctx;
     if (!ctx.can('manageBrands')) return fail('Only the owner or a manager can add clients.', 403);
 
-    const { name, tagline } = await req.json();
-    if (!name || !String(name).trim()) return fail('Brand name is required.', 400);
+    const body = await req.json();
+    if (!body.name || !String(body.name).trim()) return fail('Brand name is required.', 400);
+    const r = readBrandFields(body);
+    if (r.error) return fail(r.error, 400);
+    const { managerId, ...fields } = r.fields!;
 
     const count = await BrandModel.countDocuments({ workspaceId: ctx.wsId });
     const brand = await BrandModel.create({
       workspaceId: ctx.wsId,
-      name: String(name).trim().slice(0, 80),
-      tagline: String(tagline ?? '').trim().slice(0, 160),
       color: pickMemberColor(count),
+      ...fields,
+      managerId: ctx.role === 'manager' ? ctx.session.userId : String(managerId ?? ''),
     });
 
     // a manager who adds a client works on it

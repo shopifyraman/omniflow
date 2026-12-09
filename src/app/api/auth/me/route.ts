@@ -6,12 +6,13 @@ import {
   requireMember,
   serializeAsset,
   serializeBrand,
+  serializeBrief,
   serializeComment,
   serializeEvent,
   serializePerson,
 } from '@/lib/nodd/server-helpers';
 import { isClientRole, isMemberRole } from '@/lib/nodd/roles';
-import { AssetModel, BrandModel, CommentModel, EventModel, WorkspaceModel } from '@/models';
+import { AssetModel, BrandModel, BriefModel, CommentModel, EventModel, WorkspaceModel } from '@/models';
 
 export async function GET() {
   try {
@@ -27,14 +28,23 @@ export async function GET() {
 
     const { wsId, workspace } = ctx;
     const brandQuery = ctx.visible === null ? { workspaceId: wsId } : { workspaceId: wsId, _id: { $in: ctx.visible } };
-    const [brands, assets] = await Promise.all([
+    const forClient = isClientRole(ctx.role);
+    const [brands, assets, briefs] = await Promise.all([
       BrandModel.find(brandQuery).sort({ createdAt: 1 }).lean(),
       AssetModel.find({ workspaceId: wsId, ...brandFilter(ctx) }).sort({ updatedAt: -1 }).lean(),
+      BriefModel.find({ workspaceId: wsId, ...brandFilter(ctx) }).sort({ createdAt: -1 }).limit(300).lean(),
     ]);
     const assetIds = assets.map((a) => String(a._id));
     const [comments, events] = await Promise.all([
-      CommentModel.find({ workspaceId: wsId, assetId: { $in: assetIds } }).sort({ createdAt: 1 }).lean(),
-      EventModel.find({ workspaceId: wsId, assetId: { $in: assetIds } }).sort({ createdAt: -1 }).limit(200).lean(),
+      // internal team notes are never sent to clients
+      CommentModel.find({ workspaceId: wsId, assetId: { $in: assetIds }, ...(forClient ? { internal: { $ne: true } } : {}) })
+        .sort({ createdAt: 1 })
+        .lean(),
+      EventModel.find({
+        workspaceId: wsId,
+        assetId: { $in: assetIds },
+        ...(forClient ? { body: { $not: /^added an internal note/ }, kind: { $ne: 'assigned' } } : {}),
+      }).sort({ createdAt: -1 }).limit(200).lean(),
     ]);
 
     // Clients see the team plus the people from their own brand, never other clients.
@@ -57,7 +67,8 @@ export async function GET() {
         joinCode: ctx.role === 'owner' ? workspace.joinCode : '',
       },
       people: members.map(serializePerson),
-      brands: brands.map(serializeBrand),
+      brands: brands.map((b) => serializeBrand(b, forClient)),
+      briefs: briefs.map(serializeBrief),
       assets: assets.map(serializeAsset),
       comments: comments.map(serializeComment),
       events: events.map(serializeEvent),

@@ -3,20 +3,25 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
-import { BookOpen, Kanban, KeyRound, LayoutGrid, LogOut, Plus, UsersRound, X } from 'lucide-react';
-import { ROLE_LABEL, can } from '@/lib/nodd/roles';
+import { BookOpen, Building2, Kanban, KeyRound, LayoutGrid, LogOut, Plus, UsersRound, X } from 'lucide-react';
+import { ROLE_LABEL, can, isClientRole, type MemberRole } from '@/lib/nodd/roles';
 import { useNodd } from '@/lib/nodd/store';
+import { Bell } from './Bell';
 import { NoddLogo, NoddMark } from './Logo';
 import { Avatar, Btn, Field, Splash, inputCls } from './ui';
 import { UploadDialog } from './UploadDialog';
 import { Welcome } from './Welcome';
 
-const NAV = [
-  { href: '/', label: 'Desk', icon: LayoutGrid },
-  { href: '/board', label: 'Board', icon: Kanban },
-  { href: '/team', label: 'Team', icon: UsersRound },
-  { href: '/guide', label: 'Guide', icon: BookOpen },
-];
+function navFor(role: MemberRole) {
+  const client = isClientRole(role);
+  return [
+    { href: '/', label: client ? 'Home' : 'Desk', icon: LayoutGrid },
+    { href: '/board', label: 'Board', icon: Kanban },
+    ...(client ? [] : [{ href: '/clients', label: 'Clients', icon: Building2 }]),
+    { href: '/team', label: client ? 'People' : 'Team', icon: UsersRound },
+    { href: '/guide', label: 'Guide', icon: BookOpen },
+  ];
+}
 
 /** Starts the auth listener once and returns the current phase. */
 export function useSession() {
@@ -69,7 +74,7 @@ export function Shell({ children, publicPage = false }: { children: ReactNode; p
           </button>
         )}
 
-        {NAV.map(({ href, label, icon: Icon }) => {
+        {navFor(me.access).map(({ href, label, icon: Icon }) => {
           const active = href === '/' ? path === '/' : path.startsWith(href);
           return (
             <Link
@@ -86,6 +91,7 @@ export function Shell({ children, publicPage = false }: { children: ReactNode; p
         })}
 
         <div className="mt-auto flex flex-col items-center gap-3">
+          <Bell />
           <div title={`${me.name} · ${ROLE_LABEL[me.access]} · ${workspace?.name ?? ''}`}>
             <Avatar name={me.name} color={me.color} size={36} />
           </div>

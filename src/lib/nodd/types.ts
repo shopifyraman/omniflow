@@ -12,16 +12,37 @@ export interface Person {
   /** clients (brands) they work on or belong to */
   brandIds: string[];
   title: string;
+  skills?: string;
   clientId?: string; // set for client-side people
   color: string;
 }
+
+export type BrandStatus = 'active' | 'paused' | 'archived';
 
 export interface Brand {
   id: string;
   name: string;
   color: string;
   tagline: string;
+  contactName: string;
+  contactEmail: string;
+  phone: string;
+  website: string;
+  socials: string;
+  platforms: string[];
+  guidelines: string;
+  /** internal notes; always empty for clients */
+  notes: string;
+  managerId: string;
+  status: BrandStatus;
+  createdAt: string;
 }
+
+/** Emoji reactions on comments. */
+export const REACTIONS = ['👍', '❤️', '🔥', '👀', '✅'];
+
+/** Quick reasons a client picks when asking for changes or rejecting. */
+export const REASONS = ['Text', 'Colour', 'Logo', 'Size', 'Caption', 'Music', 'Other'] as const;
 
 export type Status = 'in_review' | 'changes' | 'approved' | 'rejected';
 
@@ -32,6 +53,7 @@ export interface Decision {
   by: string; // person id or guest name
   at: string;
   note?: string;
+  reasons?: string[];
 }
 
 export interface Version {
@@ -65,6 +87,44 @@ export interface Comment {
   /** true when this is a change the team must make (shows on the fix list) */
   isFix: boolean;
   done: boolean;
+  doneInVersion?: number;
+  /** team-only note, never sent to clients */
+  internal: boolean;
+  onCaption: boolean;
+  mentions: string[];
+  reactions: { emoji: string; by: string }[];
+  edited: boolean;
+}
+
+export type BriefStatus = 'open' | 'in_progress' | 'done' | 'cancelled';
+
+/** A content request: "3 Diwali posts for Instagram by 25 Oct". */
+export interface Brief {
+  id: string;
+  brandId: string;
+  title: string;
+  details: string;
+  format: string;
+  channel: string;
+  due: string;
+  references: string;
+  createdBy: string;
+  createdByName: string;
+  assigneeId: string;
+  status: BriefStatus;
+  assetId: string;
+  createdAt: string;
+}
+
+export interface AppNotification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string;
+  actorName: string;
+  read: boolean;
+  at: string;
 }
 
 export type EventKind =
@@ -75,7 +135,8 @@ export type EventKind =
   | 'changes'
   | 'rejected'
   | 'shared'
-  | 'fixed';
+  | 'fixed'
+  | 'assigned';
 
 export interface FeedEvent {
   id: string;
@@ -99,6 +160,9 @@ export interface Asset {
   status: Status;
   due: string; // yyyy-mm-dd
   ownerId: string;
+  /** who does the work; the uploader unless someone was assigned */
+  assigneeId: string;
+  briefId?: string;
   versions: Version[];
   shareToken?: string;
   createdAt: string;

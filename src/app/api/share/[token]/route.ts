@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { serializeAsset, serializeBrand, serializeComment, serializePerson } from '@/lib/nodd/server-helpers';
+import { applyDecision, readDecision } from '@/lib/nodd/decision';
+import { membersOf, notify, teamOn } from '@/lib/nodd/notify';
 import { AssetModel, BrandModel, CommentModel, EventModel, WorkspaceModel } from '@/models';
-import { notifyTeam } from '@/lib/nodd/notify';
+
+const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
 export async function GET(_req: Request, context: { params: Promise<{ token: string }> }) {
   try {
@@ -15,14 +18,17 @@ export async function GET(_req: Request, context: { params: Promise<{ token: str
     const [workspace, brand, comments] = await Promise.all([
       WorkspaceModel.findById(asset.workspaceId).lean(),
       BrandModel.findById(asset.brandId).lean(),
-      CommentModel.find({ assetId: String(asset._id) }).sort({ createdAt: 1 }).lean(),
+      // internal team notes never leave the team
+      CommentModel.find({ assetId: String(asset._id), internal: { $ne: true } }).sort({ createdAt: 1 }).lean(),
     ]);
 
     return NextResponse.json({
       found: true,
       // names and colours only: a public link must not reveal who works on which client
       members: (workspace?.members ?? []).map((m: unknown) => ({ ...serializePerson(m), brandIds: [], clientId: undefined })),
-      brand: brand ? serializeBrand(brand) : { id: String(asset.brandId), name: 'Brand', color: '#7C3AED', tagline: '' },
+      brand: brand
+        ? { ...serializeBrand(brand, true), contactName: '', contactEmail: '', phone: '', managerId: '' }
+        : { id: String(asset.brandId), name: 'Brand', color: '#7C3AED', tagline: '' },
       asset: serializeAsset(asset),
       comments: comments.map(serializeComment),
     });
@@ -37,25 +43,34 @@ export async function POST(req: Request, context: { params: Promise<{ token: str
     await connectDB();
 
     const asset = await AssetModel.findOne({ shareToken: token });
-    if (!asset) return NextResponse.json({ error: 'Invalid share link' }, { status: 404 });
+    if (!asset) return fail('Invalid share link', 404);
 
     const body = await req.json();
+    const who = String(body.name || 'Client').trim().slice(0, 60) || 'Client';
 
     if (body.action === 'comment') {
-      const { name, versionId, text, pin, time, parentId, isFix } = body;
+      const { versionId, pin, time, parentId, isFix, onCaption } = body;
+      const text = String(body.text ?? '').trim();
+      if (!text) return fail('Write a comment first.', 400);
+      if (!asset.versions.some((v: { _id: unknown }) => String(v._id) === String(versionId))) return fail('Version not found', 404);
+      if (parentId && !(await CommentModel.exists({ _id: parentId, assetId: String(asset._id), internal: { $ne: true } }))) {
+        return fail('Comment not found', 404);
+      }
+
       await CommentModel.create({
         workspaceId: asset.workspaceId,
         assetId: String(asset._id),
-        versionId,
+        versionId: String(versionId),
         authorId: null,
-        authorName: name || 'Client',
+        authorName: who,
         isClient: true,
-        body: text,
-        pinX: pin?.x ?? null,
-        pinY: pin?.y ?? null,
-        timeSec: time ?? null,
+        body: text.slice(0, 4000),
+        pinX: typeof pin?.x === 'number' ? pin.x : null,
+        pinY: typeof pin?.y === 'number' ? pin.y : null,
+        timeSec: typeof time === 'number' ? time : null,
         parentId: parentId ?? null,
-        isFix: Boolean(isFix),
+        isFix: parentId ? false : Boolean(isFix),
+        onCaption: !parentId && Boolean(onCaption),
         done: false,
       });
 
@@ -65,62 +80,33 @@ export async function POST(req: Request, context: { params: Promise<{ token: str
           assetId: String(asset._id),
           kind: 'comment',
           actorId: null,
-          actorName: name || 'Client',
-          body: `${isFix ? 'asked for a fix' : 'commented'}: “${String(text).slice(0, 60)}”`,
+          actorName: who,
+          body: `${isFix ? 'asked for a fix' : 'commented'}: “${text.slice(0, 60)}”`,
         });
-        const who = String(name || 'Client');
-        await notifyTeam(
-          req,
-          asset,
-          `${isFix ? 'Change requested' : 'New comment'} on ${asset.title}`,
-          `${who} ${isFix ? 'asked for a change' : 'commented'} on “${asset.title}”`,
-          `“${String(text).slice(0, 400)}”`,
-        );
       }
+      const members = await membersOf(asset.workspaceId);
+      await notify(req, {
+        workspaceId: asset.workspaceId,
+        userIds: parentId ? [asset.assigneeId || asset.ownerId] : teamOn(members, asset.brandId),
+        type: 'comment',
+        title: `${who} ${parentId ? 'replied' : isFix ? 'asked for a change' : 'commented'} on “${asset.title}”`,
+        body: `“${text.slice(0, 400)}”`,
+        link: `/a/${String(asset._id)}`,
+        actorName: who,
+      });
 
       return NextResponse.json({ ok: true });
     }
 
     if (body.action === 'decide') {
-      const { name, kind, note } = body;
-      if (!['approved', 'changes', 'rejected'].includes(kind)) {
-        return NextResponse.json({ error: 'Invalid decision' }, { status: 400 });
-      }
-      const latest = asset.versions[asset.versions.length - 1];
-      if (latest) {
-        latest.decision = {
-          kind,
-          by: name || 'Client',
-          at: new Date(),
-          note: note ?? undefined,
-        };
-      }
-      asset.status = kind;
-      await asset.save();
-
-      await EventModel.create({
-        workspaceId: asset.workspaceId,
-        assetId: String(asset._id),
-        kind,
-        actorId: null,
-        actorName: name || 'Client',
-        body: note ? `${kind} with note: “${String(note).slice(0, 60)}”` : kind,
-      });
-
-      const who = String(name || 'Client');
-      const verb = kind === 'approved' ? 'approved ✅' : kind === 'rejected' ? 'rejected' : 'asked for changes on';
-      await notifyTeam(
-        req,
-        asset,
-        `${who} ${verb} ${asset.title}`,
-        `${who} ${verb} “${asset.title}” (V${asset.versions.length})`,
-        note ? `Note: “${String(note).slice(0, 400)}”` : 'No note was added.',
-      );
-
+      const d = readDecision(body);
+      if ('error' in d) return fail(d.error!, 400);
+      if (!asset.versions.length) return fail('Nothing to decide on yet.', 400);
+      await applyDecision(req, asset, d, { name: who, userId: null });
       return NextResponse.json({ ok: true });
     }
 
-    return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
+    return fail('Invalid action', 400);
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

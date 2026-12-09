@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, Mail, Pencil, Plus, RotateCw, Trash2, UserPlus, X } from 'lucide-react';
 import { useNodd } from '@/lib/nodd/store';
@@ -7,7 +8,7 @@ import { ROLE_HINT, ROLE_LABEL, can, invitableRoles, isClientRole, type MemberRo
 import { PageHead } from './Shell';
 import { Avatar, Btn, Field, Modal, inputCls } from './ui';
 
-interface TeamMember {
+export interface TeamMember {
   id: string;
   name: string;
   email: string;
@@ -15,6 +16,7 @@ interface TeamMember {
   title: string;
   color: string;
   phone: string;
+  skills: string;
   brandIds: string[];
   joinedAt: string | null;
 }
@@ -27,19 +29,19 @@ interface Invite {
   invitedByName: string;
   expiresAt: string;
 }
-interface BrandLite {
+export interface BrandLite {
   id: string;
   name: string;
   color: string;
 }
-interface TeamData {
+export interface TeamData {
   me: { id: string; role: MemberRole };
   members: TeamMember[];
   invites: Invite[];
   brands: BrandLite[];
 }
 
-async function call<T>(url: string, init?: RequestInit): Promise<T> {
+export async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Request failed');
@@ -138,10 +140,17 @@ export function Team() {
             <Avatar name={m.name} color={m.color} size={36} />
             <div className="min-w-[180px] flex-1">
               <p className="flex items-center gap-2 font-semibold">
-                {m.name}
+                {isClientRole(myRole) ? m.name : (
+                  <Link href={`/team/${m.id}`} className="hover:underline">
+                    {m.name}
+                  </Link>
+                )}
                 {m.id === data.me.id && <span className="text-xs font-normal text-mute">(you)</span>}
               </p>
-              <p className="text-xs text-mute">{m.email}</p>
+              <p className="text-xs text-mute">
+                {m.email}
+                {m.title && !isClientRole(m.role) ? ` · ${m.title}` : ''}
+              </p>
             </div>
             <RoleChip role={m.role} />
             <div className="flex min-w-[160px] flex-[1.2] flex-wrap gap-1.5">
@@ -407,11 +416,12 @@ function InviteDialog({ myRole, brands, onClose, onDone }: { myRole: MemberRole;
   );
 }
 
-function EditMemberDialog({ member, brands, onClose, onSaved }: { member: TeamMember; brands: BrandLite[]; onClose: () => void; onSaved: () => Promise<void> }) {
+export function EditMemberDialog({ member, brands, onClose, onSaved }: { member: TeamMember; brands: BrandLite[]; onClose: () => void; onSaved: () => Promise<void> }) {
   const [role, setRole] = useState<MemberRole>(member.role);
   const [brandIds, setBrandIds] = useState<string[]>(member.brandIds);
   const [title, setTitle] = useState(member.title);
   const [phone, setPhone] = useState(member.phone);
+  const [skills, setSkills] = useState(member.skills ?? '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -420,7 +430,7 @@ function EditMemberDialog({ member, brands, onClose, onSaved }: { member: TeamMe
     setErr('');
     setBusy(true);
     try {
-      await call(`/api/team/${member.id}`, { method: 'PATCH', body: JSON.stringify({ role, brandIds, title, phone }) });
+      await call(`/api/team/${member.id}`, { method: 'PATCH', body: JSON.stringify({ role, brandIds, title, phone, skills }) });
       await onSaved();
     } catch (x) {
       setErr((x as Error).message);
@@ -439,6 +449,11 @@ function EditMemberDialog({ member, brands, onClose, onSaved }: { member: TeamMe
             <input className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91…" />
           </Field>
         </div>
+        {!isClientRole(role) && (
+          <Field label="Skills" hint="Comma separated: reels, motion graphics, copywriting…">
+            <input className={inputCls} value={skills} onChange={(e) => setSkills(e.target.value)} />
+          </Field>
+        )}
         <div>
           <span className="mb-1.5 block text-xs font-semibold text-ink-2">Role</span>
           <RolePicker roles={['owner', 'manager', 'employee', 'client', 'client_viewer']} value={role} onChange={setRole} />

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck, Circle, Link2, UploadCloud } from 'lucide-react';
 import { useNodd } from '@/lib/nodd/store';
 import { MAX_UPLOAD_MB, uploadFile } from '@/lib/nodd/media';
-import { CHANNELS, FORMATS, type MediaKind } from '@/lib/nodd/types';
+import { CHANNELS, FORMATS, type Brief, type MediaKind } from '@/lib/nodd/types';
 import { Btn, Field, Modal, inputCls } from './ui';
 
 const MAX_MB = MAX_UPLOAD_MB;
@@ -14,22 +14,42 @@ function kindFromUrl(url: string): MediaKind {
   return /\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(url) ? 'video' : 'image';
 }
 
-/** Upload a brand-new piece, or (with assetId) a new version of an existing one. */
-export function UploadDialog({ open, onClose, assetId }: { open: boolean; onClose: () => void; assetId?: string }) {
+/**
+ * Upload a brand-new piece, a piece for a content request (`brief`), or (with assetId) a new version.
+ * `unlock` starts a new round on an approved (locked) piece.
+ */
+export function UploadDialog({
+  open,
+  onClose,
+  assetId,
+  brief,
+  unlock = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  assetId?: string;
+  brief?: Brief;
+  unlock?: boolean;
+}) {
   const router = useRouter();
-  const { brands, assets, comments, workspace, createAsset, addVersion } = useNodd();
+  const { brands: allBrands, assets, comments, workspace, createAsset, addVersion, toggleDone, meId } = useNodd();
+  const brands = allBrands.filter((b) => b.status !== 'archived');
   const asset = assets.find((a) => a.id === assetId);
   const lastV = asset?.versions[asset.versions.length - 1];
-  const fixes = lastV ? comments.filter((c) => c.versionId === lastV.id && c.isFix) : [];
+  const fixes = lastV ? comments.filter((c) => c.versionId === lastV.id && c.isFix && !c.parentId) : [];
 
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState('');
   const [useUrl, setUseUrl] = useState(false);
-  const [title, setTitle] = useState('');
-  const [brandId, setBrandId] = useState('');
-  const [format, setFormat] = useState<(typeof FORMATS)[number]>('Reel');
-  const [channel, setChannel] = useState<(typeof CHANNELS)[number]>('Instagram');
-  const [due, setDue] = useState(() => new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10));
+  const [title, setTitle] = useState(brief?.title ?? '');
+  const [brandId, setBrandId] = useState(brief?.brandId ?? '');
+  const [format, setFormat] = useState<(typeof FORMATS)[number]>(
+    (FORMATS as readonly string[]).includes(brief?.format ?? '') ? (brief!.format as (typeof FORMATS)[number]) : 'Reel',
+  );
+  const [channel, setChannel] = useState<(typeof CHANNELS)[number]>(
+    (CHANNELS as readonly string[]).includes(brief?.channel ?? '') ? (brief!.channel as (typeof CHANNELS)[number]) : 'Instagram',
+  );
+  const [due, setDue] = useState(() => brief?.due || new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10));
   const [caption, setCaption] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -67,7 +87,7 @@ export function UploadDialog({ open, onClose, assetId }: { open: boolean; onClos
         : { kind: kindFromUrl(url.trim()), src: url.trim() };
       const autoNote = fixes.length ? `Fixed ${fixes.filter((f) => f.done).length} of ${fixes.length}.` : '';
       if (asset) {
-        await addVersion(asset.id, { ...v, note: note.trim() || autoNote || 'New version' });
+        await addVersion(asset.id, { ...v, note: note.trim() || autoNote || 'New version', unlock });
         reset();
         onClose();
       } else {
@@ -79,6 +99,7 @@ export function UploadDialog({ open, onClose, assetId }: { open: boolean; onClos
           caption,
           due,
           version: { ...v, note: note.trim() || 'First version' },
+          briefId: brief?.id,
         });
         reset();
         onClose();
@@ -148,13 +169,19 @@ export function UploadDialog({ open, onClose, assetId }: { open: boolean; onClos
             {fixes.length > 0 && (
               <div className="rounded-2xl border border-line bg-paper/60 p-4">
                 <p className="mb-2 text-xs font-semibold text-ink-2">
-                  Fix list from V{lastV!.n} · {fixes.filter((f) => f.done).length}/{fixes.length} done
+                  Fix list from V{lastV!.n} · {fixes.filter((f) => f.done).length}/{fixes.length} done · tick what you fixed
                 </p>
                 <ul className="space-y-1.5">
                   {fixes.map((f) => (
-                    <li key={f.id} className="flex items-start gap-2 text-sm">
-                      {f.done ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-go" /> : <Circle className="mt-0.5 size-4 shrink-0 text-mute" />}
-                      <span className={f.done ? 'text-mute line-through' : ''}>{f.text}</span>
+                    <li key={f.id}>
+                      <button
+                        type="button"
+                        onClick={() => meId && toggleDone(f.id, meId)}
+                        className="flex w-full items-start gap-2 rounded-lg text-left text-sm hover:bg-ink/4"
+                      >
+                        {f.done ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-go" /> : <Circle className="mt-0.5 size-4 shrink-0 text-mute" />}
+                        <span className={f.done ? 'text-mute line-through' : ''}>{f.text}</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -166,13 +193,20 @@ export function UploadDialog({ open, onClose, assetId }: { open: boolean; onClos
           </>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
+            {brief && (
+              <div className="rounded-2xl bg-violet/8 px-4 py-3 text-sm sm:col-span-2">
+                <p className="text-xs font-semibold text-violet">For the request</p>
+                <p className="font-semibold">{brief.title}</p>
+                {brief.details && <p className="mt-1 line-clamp-3 text-xs whitespace-pre-line text-ink-2">{brief.details}</p>}
+              </div>
+            )}
             <div className="sm:col-span-2">
               <Field label="Title">
                 <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Diwali offer reel" required />
               </Field>
             </div>
             <Field label="Client">
-              <select className={inputCls} value={brandId || brands[0]?.id} onChange={(e) => setBrandId(e.target.value)}>
+              <select className={inputCls} value={brandId || brands[0]?.id} onChange={(e) => setBrandId(e.target.value)} disabled={!!brief}>
                 {brands.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
@@ -205,6 +239,11 @@ export function UploadDialog({ open, onClose, assetId }: { open: boolean; onClos
           </div>
         )}
 
+        {asset && fixes.some((f) => !f.done) && (
+          <p className="rounded-xl bg-amber/15 px-3 py-2 text-xs text-[#8a5a00]">
+            {fixes.filter((f) => !f.done).length} requested change{fixes.filter((f) => !f.done).length > 1 ? 's are' : ' is'} not ticked yet. You can still send it.
+          </p>
+        )}
         {err && <p className="text-sm font-medium text-stop">{err}</p>}
 
         <div className="flex justify-end gap-2 border-t border-line pt-4">

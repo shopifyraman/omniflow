@@ -1,13 +1,15 @@
 'use client';
 
 import { create } from 'zustand';
-import type { Asset, Brand, Comment, FeedEvent, MediaKind, Person, Pin } from './types';
+import type { Asset, Brand, Brief, Comment, FeedEvent, MediaKind, Person, Pin } from './types';
 
 export interface NewVersionInput {
   kind: MediaKind;
   src: string;
   fileName?: string;
   note: string;
+  /** start a new round on an approved (locked) piece */
+  unlock?: boolean;
 }
 
 export type Phase = 'loading' | 'signed_out' | 'no_team' | 'ready' | 'guest' | 'guest_missing';
@@ -28,6 +30,7 @@ interface State {
   assets: Asset[];
   comments: Comment[];
   events: FeedEvent[];
+  briefs: Brief[];
   guest: { token: string; name: string } | null;
 
   init: () => () => void;
@@ -39,7 +42,7 @@ interface State {
   joinTeam: (code: string, myName: string) => Promise<void>;
 
   createAsset: (
-    input: Pick<Asset, 'title' | 'brandId' | 'format' | 'channel' | 'caption' | 'due'> & { version: NewVersionInput },
+    input: Pick<Asset, 'title' | 'brandId' | 'format' | 'channel' | 'caption' | 'due'> & { version: NewVersionInput; briefId?: string },
   ) => Promise<string>;
   addVersion: (assetId: string, v: NewVersionInput) => Promise<void>;
   addComment: (input: {
@@ -51,12 +54,20 @@ interface State {
     time?: number;
     parentId?: string;
     isFix: boolean;
+    internal?: boolean;
+    onCaption?: boolean;
   }) => Promise<void>;
   toggleDone: (commentId: string, by: string) => Promise<void>;
+  editComment: (commentId: string, text: string) => Promise<void>;
+  react: (commentId: string, emoji: string) => Promise<void>;
   deleteComment: (commentId: string) => Promise<void>;
-  decide: (assetId: string, kind: 'approved' | 'changes' | 'rejected', by: string, note?: string) => Promise<void>;
+  decide: (assetId: string, kind: 'approved' | 'changes' | 'rejected', by: string, note?: string, reasons?: string[]) => Promise<void>;
   share: (assetId: string, by: string) => Promise<string>;
-  addBrand: (name: string, tagline: string) => Promise<void>;
+  addBrand: (name: string, tagline: string, extra?: Partial<Brand>) => Promise<string>;
+  updateBrand: (id: string, fields: Partial<Brand>) => Promise<void>;
+  updateAsset: (id: string, fields: Partial<Pick<Asset, 'title' | 'caption' | 'due' | 'assigneeId'>>) => Promise<void>;
+  createBrief: (input: Partial<Brief> & { title: string; brandId: string }) => Promise<void>;
+  updateBrief: (id: string, fields: Partial<Pick<Brief, 'status' | 'assigneeId' | 'title' | 'details' | 'due'>>) => Promise<void>;
 
   loadGuest: (token: string, name?: string) => Promise<void>;
 }
@@ -83,6 +94,7 @@ export const useNodd = create<State>()((set, get) => ({
   assets: [],
   comments: [],
   events: [],
+  briefs: [],
   guest: null,
 
   init: () => {
@@ -104,10 +116,11 @@ export const useNodd = create<State>()((set, get) => ({
       assets?: Asset[];
       comments?: Comment[];
       events?: FeedEvent[];
+      briefs?: Brief[];
     }>('/api/auth/me');
 
     if (data.phase === 'signed_out') {
-      set({ phase: 'signed_out', meId: null, email: null, workspace: null, people: [], brands: [], assets: [], comments: [], events: [] });
+      set({ phase: 'signed_out', meId: null, email: null, workspace: null, people: [], brands: [], assets: [], comments: [], events: [], briefs: [] });
       return;
     }
 
@@ -126,6 +139,7 @@ export const useNodd = create<State>()((set, get) => ({
       assets: data.assets ?? [],
       comments: data.comments ?? [],
       events: data.events ?? [],
+      briefs: data.briefs ?? [],
     });
   },
 
@@ -148,7 +162,7 @@ export const useNodd = create<State>()((set, get) => ({
 
   signOut: async () => {
     await api('/api/auth/logout', { method: 'POST' });
-    set({ phase: 'signed_out', meId: null, email: null, workspace: null, people: [], brands: [], assets: [], comments: [], events: [] });
+    set({ phase: 'signed_out', meId: null, email: null, workspace: null, people: [], brands: [], assets: [], comments: [], events: [], briefs: [] });
   },
 
   createTeam: async (teamName, myName) => {
@@ -198,6 +212,7 @@ export const useNodd = create<State>()((set, get) => ({
           time: input.time,
           parentId: input.parentId,
           isFix: input.isFix,
+          onCaption: input.onCaption,
         }),
       });
       await get().loadGuest(g.token);
@@ -214,8 +229,27 @@ export const useNodd = create<State>()((set, get) => ({
     const c = get().comments.find((x) => x.id === commentId);
     if (!c || get().guest) return;
     set((s) => ({ comments: s.comments.map((x) => (x.id === commentId ? { ...x, done: !x.done } : x)) }));
-    await api(`/api/comments/${commentId}`, { method: 'PATCH' });
+    await api(`/api/comments/${commentId}`, { method: 'PATCH', body: JSON.stringify({ action: 'toggle' }) });
     await get().refresh();
+  },
+
+  editComment: async (commentId, text) => {
+    set((s) => ({ comments: s.comments.map((x) => (x.id === commentId ? { ...x, text, edited: true } : x)) }));
+    await api(`/api/comments/${commentId}`, { method: 'PATCH', body: JSON.stringify({ action: 'edit', text }) });
+    await get().refresh();
+  },
+
+  react: async (commentId, emoji) => {
+    const me = get().meId;
+    if (!me || get().guest) return;
+    set((s) => ({
+      comments: s.comments.map((x) => {
+        if (x.id !== commentId) return x;
+        const has = x.reactions.some((r) => r.emoji === emoji && r.by === me);
+        return { ...x, reactions: has ? x.reactions.filter((r) => !(r.emoji === emoji && r.by === me)) : [...x.reactions, { emoji, by: me }] };
+      }),
+    }));
+    await api(`/api/comments/${commentId}`, { method: 'PATCH', body: JSON.stringify({ action: 'react', emoji }) });
   },
 
   deleteComment: async (commentId) => {
@@ -224,12 +258,12 @@ export const useNodd = create<State>()((set, get) => ({
     await api(`/api/comments/${commentId}`, { method: 'DELETE' });
   },
 
-  decide: async (assetId, kind, _by, note) => {
+  decide: async (assetId, kind, _by, note, reasons) => {
     const g = get().guest;
     if (g) {
       await api(`/api/share/${g.token}`, {
         method: 'POST',
-        body: JSON.stringify({ action: 'decide', name: g.name, kind, note }),
+        body: JSON.stringify({ action: 'decide', name: g.name, kind, note, reasons }),
       });
       await get().loadGuest(g.token);
       return;
@@ -237,7 +271,7 @@ export const useNodd = create<State>()((set, get) => ({
     // a signed-in client
     await api(`/api/assets/${assetId}/decision`, {
       method: 'POST',
-      body: JSON.stringify({ kind, note }),
+      body: JSON.stringify({ kind, note, reasons }),
     });
     await get().refresh();
   },
@@ -250,11 +284,32 @@ export const useNodd = create<State>()((set, get) => ({
     return res.token;
   },
 
-  addBrand: async (name, tagline) => {
-    await api('/api/brands', {
+  addBrand: async (name, tagline, extra) => {
+    const res = await api<{ id: string }>('/api/brands', {
       method: 'POST',
-      body: JSON.stringify({ name, tagline }),
+      body: JSON.stringify({ ...extra, name, tagline }),
     });
+    await get().refresh();
+    return res.id;
+  },
+
+  updateBrand: async (id, fields) => {
+    await api(`/api/brands/${id}`, { method: 'PATCH', body: JSON.stringify(fields) });
+    await get().refresh();
+  },
+
+  updateAsset: async (id, fields) => {
+    await api(`/api/assets/${id}`, { method: 'PATCH', body: JSON.stringify(fields) });
+    await get().refresh();
+  },
+
+  createBrief: async (input) => {
+    await api('/api/briefs', { method: 'POST', body: JSON.stringify(input) });
+    await get().refresh();
+  },
+
+  updateBrief: async (id, fields) => {
+    await api(`/api/briefs/${id}`, { method: 'PATCH', body: JSON.stringify(fields) });
     await get().refresh();
   },
 
@@ -278,6 +333,7 @@ export const useNodd = create<State>()((set, get) => ({
       assets: [data.asset!],
       comments: data.comments ?? [],
       events: [],
+      briefs: [],
     }));
   },
 }));

@@ -11,22 +11,28 @@ import {
   Columns2,
   Copy,
   Layers,
+  Lock,
   MapPin,
   MessageCircle,
   Pause,
+  Pencil,
   Play,
   Reply,
   Send,
   Share2,
+  SmilePlus,
+  StickyNote,
   ThumbsUp,
   Trash2,
+  Type,
   Upload,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { ago, fmtTime, isClientSide, personColor, personName, useNodd } from '@/lib/nodd/store';
-import type { Comment, Pin } from '@/lib/nodd/types';
+import { REACTIONS, REASONS, type Comment, type Person, type Pin } from '@/lib/nodd/types';
+import { can, isTeamRole } from '@/lib/nodd/roles';
 import { NoddMark } from './Logo';
 import { StageMedia, useResolved } from './Media';
 import { UploadDialog } from './UploadDialog';
@@ -41,7 +47,7 @@ type DecisionKind = 'approved' | 'changes' | 'rejected';
  * when opened through a client share link.
  */
 export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string; actor: string; guest?: boolean }) {
-  const { assets, brands, people, comments, addComment, toggleDone, deleteComment, decide } = useNodd();
+  const { assets, brands, people, comments, addComment, toggleDone, deleteComment, decide, editComment, react, updateAsset } = useNodd();
   const asset = assets.find((a) => a.id === assetId);
 
   const [vIdx, setVIdx] = useState<number | null>(null); // null = latest
@@ -56,6 +62,10 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
   const [decision, setDecision] = useState<DecisionKind | null>(null);
   const [share, setShare] = useState(false);
   const [upload, setUpload] = useState(false);
+  const [unlock, setUnlock] = useState(false);
+  const [internal, setInternal] = useState(false);
+  const [onCaption, setOnCaption] = useState(false);
+  const [err, setErr] = useState('');
 
   // video state
   const video = useRef<HTMLVideoElement>(null);
@@ -69,6 +79,17 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
   const me = people.find((p) => p.id === actor);
   // share-link guests decide; signed-in clients too, but not client viewers
   const canDecide = guest || (me?.access === 'client' && !!asset && me.brandIds.includes(asset.brandId));
+  const isManager = !!me && can(me.access, 'manageBrands');
+  // who may tick a change as fixed / resolve a comment: the team, or the comment's author
+  const canResolve = (c: Comment) => (actorIsTeam && !guest) || c.by === actor;
+  // people who can be @mentioned in a comment that the client can see / an internal one
+  const mentionable = (inner: boolean) =>
+    people.filter(
+      (p) =>
+        p.id !== actor &&
+        !!asset &&
+        (isTeamRole(p.access) ? p.access === 'owner' || p.brandIds.includes(asset.brandId) : !inner && p.brandIds.includes(asset.brandId)),
+    );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -129,6 +150,11 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
   const fixes = roots.filter((c) => c.isFix);
   const fixesDone = fixes.filter((c) => c.done).length;
   const shown = tab === 'fixes' ? fixes : roots;
+  // the previous version's change requests: the checklist this version should have fixed
+  const carried = prev ? comments.filter((c) => c.versionId === prev.id && c.isFix && !c.parentId) : [];
+  const carriedDone = carried.filter((c) => c.done).length;
+  const locked = asset.status === 'approved' && isLatest;
+  const assignee = asset.assigneeId || asset.ownerId;
 
   const visiblePins = roots.filter(
     (c) => c.pin && (v.kind === 'image' || c.time == null || Math.abs((c.time ?? 0) - t) < 1.6 || (!playing && hot === c.id)),
@@ -170,22 +196,47 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
   function post(e?: React.FormEvent) {
     e?.preventDefault();
     if (!text.trim()) return;
-    const time = replyTo ? undefined : (draftTime ?? (v.kind === 'video' && t > 0 ? t : undefined));
+    const time = replyTo || onCaption ? undefined : (draftTime ?? (v.kind === 'video' && t > 0 ? t : undefined));
+    setErr('');
     addComment({
       assetId: asset!.id,
       versionId: v.id,
       by: actor,
       text: text.trim(),
-      pin: replyTo ? undefined : (draftPin ?? undefined),
+      pin: replyTo || onCaption ? undefined : (draftPin ?? undefined),
       time,
       parentId: replyTo ?? undefined,
       isFix: replyTo ? false : isFix,
-    });
+      internal: !replyTo && internal && actorIsTeam && !guest,
+      onCaption: !replyTo && onCaption,
+    }).catch((x) => setErr((x as Error).message));
     setText('');
     setDraftPin(null);
     setDraftTime(null);
     setReplyTo(null);
+    setOnCaption(false);
   }
+
+  function openUpload() {
+    if (locked) {
+      if (!confirm('This piece is approved and locked. Start a new round with a new version anyway? The client will need to approve again.')) return;
+      setUnlock(true);
+    } else setUnlock(false);
+    setUpload(true);
+  }
+
+  // @mention autocomplete: the word being typed right before the cursor
+  const mentionQuery = (() => {
+    const m = /(^|\s)@([^@\n]{0,24})$/.exec(text);
+    return m ? m[2].toLowerCase() : null;
+  })();
+  const replyingInternal = replyTo ? Boolean(roots.find((c) => c.id === replyTo)?.internal) : internal;
+  const mentionHits =
+    mentionQuery === null ? [] : mentionable(replyingInternal).filter((p) => p.name.toLowerCase().startsWith(mentionQuery)).slice(0, 5);
+  const insertMention = (p: Person) => {
+    setText(text.replace(/@([^@\n]{0,24})$/, `@${p.name} `));
+    box.current?.focus();
+  };
 
   return (
     <div className="flex h-screen flex-col bg-stage text-white">
@@ -206,6 +257,34 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
           <h1 className="truncate font-display text-lg font-bold">{asset.title}</h1>
         </div>
         <StatusPill status={asset.status} />
+        {locked && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/8 px-2 py-0.5 text-[11px] font-semibold text-white/70" title="Approved versions can’t change">
+            <Lock className="size-3" /> Locked
+          </span>
+        )}
+        {!guest && actorIsTeam && (
+          <label className="hidden items-center gap-1.5 text-xs text-white/50 md:flex">
+            <Avatar name={personName(people, assignee)} color={personColor(people, assignee)} size={20} />
+            {isManager ? (
+              <select
+                value={assignee}
+                onChange={(e) => updateAsset(asset.id, { assigneeId: e.target.value }).catch((x) => alert((x as Error).message))}
+                className="rounded-lg bg-white/6 px-1.5 py-1 text-xs text-white outline-none"
+                aria-label="Assigned to"
+              >
+                {people
+                  .filter((p) => isTeamRole(p.access) && (p.access === 'owner' || p.brandIds.includes(asset.brandId)))
+                  .map((p) => (
+                    <option key={p.id} value={p.id} className="text-ink">
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <span>{personName(people, assignee)}</span>
+            )}
+          </label>
+        )}
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* versions */}
@@ -242,10 +321,10 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
                 <Share2 className="size-4" /> Share with client
               </button>
               <button
-                onClick={() => setUpload(true)}
+                onClick={openUpload}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-lime px-3 py-1.5 text-xs font-bold text-ink hover:brightness-95"
               >
-                <Upload className="size-4" /> Upload V{asset.versions.length + 1}
+                {locked ? <Lock className="size-4" /> : <Upload className="size-4" />} Upload V{asset.versions.length + 1}
               </button>
             </>
           )}
@@ -396,8 +475,24 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
             )}
             {asset.caption && (
               <div className="mt-3 rounded-2xl border border-line bg-card p-3 text-sm">
-                <p className="mb-1 text-[11px] font-semibold tracking-wider text-mute uppercase">Caption</p>
-                <p className="text-ink-2">{asset.caption}</p>
+                <div className="mb-1 flex items-center">
+                  <p className="text-[11px] font-semibold tracking-wider text-mute uppercase">Caption</p>
+                  {isLatest && (
+                    <button
+                      onClick={() => {
+                        setOnCaption(true);
+                        setReplyTo(null);
+                        setDraftPin(null);
+                        setDraftTime(null);
+                        box.current?.focus();
+                      }}
+                      className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-violet hover:underline"
+                    >
+                      <Type className="size-3" /> Comment on caption
+                    </button>
+                  )}
+                </div>
+                <p className="whitespace-pre-line text-ink-2">{asset.caption}</p>
               </div>
             )}
           </div>
@@ -407,7 +502,7 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
             {(
               [
                 ['all', `Comments ${roots.length}`],
-                ['fixes', `Fix list ${fixesDone}/${fixes.length}`],
+                ['fixes', `Fix list ${fixesDone}/${fixes.length}${isLatest && carried.length ? ` · V${prev!.n} ${carriedDone}/${carried.length}` : ''}`],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -427,6 +522,29 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
 
           {/* thread */}
           <div className="scroll-thin min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+            {tab === 'fixes' && isLatest && carried.length > 0 && (
+              <div className="rounded-2xl border border-dashed border-line bg-card/70 p-3">
+                <p className="mb-2 text-xs font-semibold text-ink-2">
+                  Asked on V{prev!.n} · {carriedDone}/{carried.length} fixed in this version
+                </p>
+                <ul className="space-y-1.5">
+                  {carried.map((c) => (
+                    <li key={c.id}>
+                      <button
+                        disabled={!canResolve(c)}
+                        onClick={() => toggleDone(c.id, actor)}
+                        className="flex w-full items-start gap-2 rounded-lg text-left text-sm enabled:hover:bg-ink/4"
+                      >
+                        {c.done ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-go" /> : <Circle className="mt-0.5 size-4 shrink-0 text-coral" />}
+                        <span className={c.done ? 'text-mute line-through' : ''}>
+                          {c.text} <span className="text-xs text-mute no-underline">· {personName(people, c.by)}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {shown.map((c) => (
               <CommentItem
                 key={c.id}
@@ -435,19 +553,24 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
                 replies={vComments.filter((r) => r.parentId === c.id)}
                 hot={hot === c.id}
                 actor={actor}
-                canTick={actorIsTeam}
+                guest={guest}
+                canTick={canResolve(c)}
+                canModerate={isManager}
                 onHover={setHot}
                 onSeek={seek}
                 onReply={() => {
                   setReplyTo(c.id);
                   setDraftPin(null);
+                  setOnCaption(false);
                   box.current?.focus();
                 }}
                 onTick={() => toggleDone(c.id, actor)}
                 onDelete={deleteComment}
+                onEdit={(id, txt) => editComment(id, txt).catch((x) => alert((x as Error).message))}
+                onReact={(id, emoji) => react(id, emoji).catch(() => {})}
               />
             ))}
-            {!shown.length && (
+            {!shown.length && !(tab === 'fixes' && carried.length) && (
               <div className="px-4 py-10 text-center text-sm text-mute">
                 <MessageCircle className="mx-auto mb-2 size-6" />
                 {tab === 'fixes' ? 'No change requests on this version.' : 'No comments yet. Click on the media to pin the first one.'}
@@ -458,11 +581,15 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
           {/* composer */}
           {isLatest && (
             <form onSubmit={post} className="border-t border-line bg-card p-3">
-              {(draftPin || draftTime != null || replyTo) && (
+              {(draftPin || draftTime != null || replyTo || onCaption) && (
                 <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
                   {replyTo ? (
                     <Chip onClear={() => setReplyTo(null)}>
                       <Reply className="size-3" /> Replying to #{numberOf.get(replyTo)}
+                    </Chip>
+                  ) : onCaption ? (
+                    <Chip onClear={() => setOnCaption(false)}>
+                      <Type className="size-3" /> On the caption
                     </Chip>
                   ) : (
                     <>
@@ -496,6 +623,24 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
                   ))}
                 </div>
               )}
+              {mentionHits.length > 0 && (
+                <div className="mb-2 overflow-hidden rounded-xl border border-line bg-paper">
+                  {mentionHits.map((p) => (
+                    <button
+                      type="button"
+                      key={p.id}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        insertMention(p);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-lime/40"
+                    >
+                      <Avatar name={p.name} color={p.color} size={20} /> {p.name}
+                      <span className="ml-auto text-xs text-mute">{p.role === 'client' ? 'client' : p.title}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <textarea
                 ref={box}
                 rows={2}
@@ -504,18 +649,22 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    post();
+                    if (mentionHits.length) insertMention(mentionHits[0]);
+                    else post();
                   }
                 }}
                 placeholder={
                   replyTo
                     ? 'Write a reply…'
-                    : v.kind === 'video'
-                      ? `Comment at ${fmtTime(draftTime ?? t)} — click the video to pin a spot`
-                      : 'Comment — click the image to pin a spot'
+                    : onCaption
+                      ? 'What should change in the caption?'
+                      : v.kind === 'video'
+                        ? `Comment at ${fmtTime(draftTime ?? t)} — click the video to pin a spot · @ to mention`
+                        : 'Comment — click the image to pin a spot · @ to mention'
                 }
-                className={`${inputCls} resize-none`}
+                className={`${inputCls} resize-none ${internal && !replyTo ? 'border-amber bg-amber/8' : ''}`}
               />
+              {err && <p className="mt-1 text-xs font-medium text-stop">{err}</p>}
               <div className="mt-2 flex items-center gap-2">
                 {!replyTo && (
                   <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink-2 select-none">
@@ -524,6 +673,15 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
                       {isFix && <Check className="size-3 text-white" strokeWidth={3} />}
                     </span>
                     Needs a change
+                  </label>
+                )}
+                {!replyTo && actorIsTeam && !guest && (
+                  <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-ink-2 select-none" title="Only your team sees internal notes">
+                    <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} className="peer sr-only" />
+                    <span className="grid size-4.5 place-items-center rounded-md border border-line peer-checked:border-amber peer-checked:bg-amber">
+                      {internal && <Check className="size-3 text-white" strokeWidth={3} />}
+                    </span>
+                    <StickyNote className="size-3.5" /> Internal
                   </label>
                 )}
                 <Btn type="submit" variant="ink" className="ml-auto py-1.5" disabled={!text.trim()}>
@@ -540,13 +698,13 @@ export function ReviewRoom({ assetId, actor, guest = false }: { assetId: string;
         version={v.n}
         openFixes={fixes.length - fixesDone}
         onClose={() => setDecision(null)}
-        onConfirm={(note) => {
-          decide(asset.id, decision!, actor, note);
+        onConfirm={async (note, reasons) => {
+          await decide(asset.id, decision!, actor, note, reasons);
           setDecision(null);
         }}
       />
       {!guest && <ShareDialog open={share} onClose={() => setShare(false)} assetId={asset.id} actor={actor} />}
-      {!guest && <UploadDialog open={upload} onClose={() => setUpload(false)} assetId={asset.id} />}
+      {!guest && upload && <UploadDialog open onClose={() => setUpload(false)} assetId={asset.id} unlock={unlock} />}
     </div>
   );
 }
@@ -573,38 +731,106 @@ function Chip({ children, onClear }: { children: React.ReactNode; onClear: () =>
   );
 }
 
+/** Shows @Name mentions in bold violet. */
+function RichText({ text, people }: { text: string; people: Person[] }) {
+  const names = people.map((p) => p.name).filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!names.length) return <>{text}</>;
+  const esc = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const parts = text.split(new RegExp(`(@(?:${esc.join('|')}))`, 'gi'));
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <span key={i} className="rounded bg-violet/10 px-0.5 font-semibold text-violet">
+            {part}
+          </span>
+        ) : (
+          <span key={i}>{part}</span>
+        ),
+      )}
+    </>
+  );
+}
+
 function CommentItem({
   c,
   n,
   replies,
   hot,
   actor,
+  guest,
   canTick,
+  canModerate,
   onHover,
   onSeek,
   onReply,
   onTick,
   onDelete,
+  onEdit,
+  onReact,
 }: {
   c: Comment;
   n: number;
   replies: Comment[];
   hot: boolean;
   actor: string;
+  guest: boolean;
   canTick: boolean;
+  canModerate: boolean;
   onHover: (id: string | null) => void;
   onSeek: (t: number) => void;
   onReply: () => void;
   onTick: () => void;
   onDelete: (id: string) => void;
+  onEdit: (id: string, text: string) => void;
+  onReact: (id: string, emoji: string) => void;
 }) {
   const { people } = useNodd();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [picker, setPicker] = useState(false);
+  const signedIn = !guest && !actor.startsWith('guest:');
+  const mine = (x: Comment) => x.by === actor && signedIn;
+  const canDelete = (x: Comment) => mine(x) || (canModerate && signedIn);
+
+  const grouped = REACTIONS.map((e) => ({ emoji: e, by: c.reactions.filter((r) => r.emoji === e).map((r) => r.by) })).filter((g) => g.by.length);
+
+  const body = (x: Comment) =>
+    editing === x.id ? (
+      <form
+        className="mt-1"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!draft.trim()) return;
+          onEdit(x.id, draft.trim());
+          setEditing(null);
+        }}
+      >
+        <textarea className={`${inputCls} resize-none`} rows={2} value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus />
+        <div className="mt-1 flex justify-end gap-1">
+          <Btn type="button" variant="ghost" className="px-2 py-1 text-xs" onClick={() => setEditing(null)}>
+            Cancel
+          </Btn>
+          <Btn type="submit" variant="ink" className="px-2 py-1 text-xs">
+            Save
+          </Btn>
+        </div>
+      </form>
+    ) : (
+      <p className={`mt-1 text-sm whitespace-pre-line ${x.done && x.id === c.id ? 'line-through decoration-ink/30' : ''}`}>
+        <RichText text={x.text} people={people} />
+        {x.edited && <span className="ml-1 text-[11px] text-mute">(edited)</span>}
+      </p>
+    );
+
   return (
     <div
       id={`c-${c.id}`}
       onMouseEnter={() => onHover(c.id)}
       onMouseLeave={() => onHover(null)}
-      className={`rounded-2xl border bg-card p-3 transition ${hot ? 'border-ink/40 shadow-card' : 'border-line'} ${c.done ? 'opacity-70' : ''}`}
+      className={`rounded-2xl border p-3 transition ${c.internal ? 'border-dashed border-amber/60 bg-amber/5' : 'bg-card'} ${
+        hot ? 'border-ink/40 shadow-card' : c.internal ? '' : 'border-line'
+      } ${c.done ? 'opacity-70' : ''}`}
     >
       <div className="flex items-start gap-2.5">
         <span
@@ -615,9 +841,15 @@ function CommentItem({
           {n}
         </span>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 text-xs">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <span className="font-semibold">{personName(people, c.by)}</span>
             {isClientSide(people, c.by) && <span className="rounded bg-violet/10 px-1 text-[10px] font-bold text-violet">CLIENT</span>}
+            {c.internal && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-amber/20 px-1 text-[10px] font-bold text-[#8a5a00]" title="Only the team sees this">
+                <Lock className="size-2.5" /> INTERNAL
+              </span>
+            )}
+            {c.onCaption && <span className="rounded bg-ink/8 px-1 text-[10px] font-bold text-ink-2">CAPTION</span>}
             <span className="text-mute">{ago(c.at)}</span>
             {c.time != null && (
               <button onClick={() => onSeek(c.time!)} className="rounded bg-ink/6 px-1.5 font-mono font-semibold hover:bg-lime">
@@ -626,40 +858,125 @@ function CommentItem({
             )}
             {c.pin && <MapPin className="size-3 text-mute" />}
           </div>
-          <p className={`mt-1 text-sm ${c.done ? 'line-through decoration-ink/30' : ''}`}>{c.text}</p>
+          {body(c)}
+
+          {grouped.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {grouped.map((g) => (
+                <button
+                  key={g.emoji}
+                  disabled={!signedIn}
+                  onClick={() => onReact(c.id, g.emoji)}
+                  title={g.by.map((b) => personName(people, b)).join(', ')}
+                  className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs ${
+                    g.by.includes(actor) ? 'border-violet/50 bg-violet/10' : 'border-line bg-paper'
+                  }`}
+                >
+                  {g.emoji} <span className="font-semibold">{g.by.length}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {replies.map((r) => (
-            <div key={r.id} className="mt-2 flex gap-2 border-l-2 border-line pl-2.5">
+            <div key={r.id} className="group mt-2 flex gap-2 border-l-2 border-line pl-2.5">
               <Avatar name={personName(people, r.by)} color={personColor(people, r.by)} size={20} />
-              <div className="min-w-0 text-sm">
-                <span className="text-xs font-semibold">{personName(people, r.by)}</span>{' '}
-                <span className="text-xs text-mute">{ago(r.at)}</span>
-                <p>{r.text}</p>
+              <div className="min-w-0 flex-1 text-sm">
+                <span className="text-xs font-semibold">{personName(people, r.by)}</span> <span className="text-xs text-mute">{ago(r.at)}</span>
+                {body(r)}
               </div>
+              {editing !== r.id && (
+                <span className="flex shrink-0 gap-1 opacity-0 transition group-hover:opacity-100">
+                  {mine(r) && (
+                    <button
+                      onClick={() => {
+                        setEditing(r.id);
+                        setDraft(r.text);
+                      }}
+                      className="text-mute hover:text-ink"
+                      aria-label="Edit reply"
+                    >
+                      <Pencil className="size-3" />
+                    </button>
+                  )}
+                  {canDelete(r) && (
+                    <button onClick={() => onDelete(r.id)} className="text-mute hover:text-stop" aria-label="Delete reply">
+                      <Trash2 className="size-3" />
+                    </button>
+                  )}
+                </span>
+              )}
             </div>
           ))}
 
-          <div className="mt-2 flex items-center gap-3 text-xs font-semibold text-mute">
+          <div className="relative mt-2 flex items-center gap-3 text-xs font-semibold text-mute">
             <button onClick={onReply} className="inline-flex items-center gap-1 hover:text-ink">
               <Reply className="size-3.5" /> Reply
             </button>
-            {c.isFix &&
-              (canTick ? (
+            {signedIn && (
+              <button onClick={() => setPicker(!picker)} className="inline-flex items-center gap-1 hover:text-ink" aria-label="Add reaction">
+                <SmilePlus className="size-3.5" />
+              </button>
+            )}
+            {picker && (
+              <span className="absolute bottom-6 left-10 z-10 flex gap-1 rounded-full border border-line bg-card px-2 py-1 shadow-card">
+                {REACTIONS.map((e) => (
+                  <button
+                    key={e}
+                    onClick={() => {
+                      onReact(c.id, e);
+                      setPicker(false);
+                    }}
+                    className="rounded-full px-1 text-base transition hover:scale-125"
+                  >
+                    {e}
+                  </button>
+                ))}
+              </span>
+            )}
+            {c.isFix ? (
+              canTick ? (
                 <button onClick={onTick} className={`inline-flex items-center gap-1 ${c.done ? 'text-go' : 'hover:text-go'}`}>
                   {c.done ? <CircleCheck className="size-3.5" /> : <Circle className="size-3.5" />}
-                  {c.done ? 'Fixed' : 'Mark fixed'}
+                  {c.done ? `Fixed${c.doneInVersion ? ` in V${c.doneInVersion}` : ''}` : 'Mark fixed'}
                 </button>
               ) : (
                 <span className={`inline-flex items-center gap-1 ${c.done ? 'text-go' : 'text-coral'}`}>
                   {c.done ? <CheckCheck className="size-3.5" /> : <Layers className="size-3.5" />}
                   {c.done ? 'Team fixed this' : 'Change requested'}
                 </span>
-              ))}
-            {c.by === actor && !actor.startsWith('guest:') && (
-              <button onClick={() => onDelete(c.id)} className="ml-auto hover:text-stop" aria-label="Delete comment">
-                <Trash2 className="size-3.5" />
+              )
+            ) : canTick ? (
+              <button onClick={onTick} className={`inline-flex items-center gap-1 ${c.done ? 'text-go' : 'hover:text-go'}`}>
+                {c.done ? <CircleCheck className="size-3.5" /> : <Circle className="size-3.5" />}
+                {c.done ? 'Resolved · reopen' : 'Resolve'}
               </button>
+            ) : (
+              c.done && (
+                <span className="inline-flex items-center gap-1 text-go">
+                  <CheckCheck className="size-3.5" /> Resolved
+                </span>
+              )
             )}
+            <span className="ml-auto flex gap-2">
+              {mine(c) && editing !== c.id && (
+                <button
+                  onClick={() => {
+                    setEditing(c.id);
+                    setDraft(c.text);
+                  }}
+                  className="hover:text-ink"
+                  aria-label="Edit comment"
+                >
+                  <Pencil className="size-3.5" />
+                </button>
+              )}
+              {canDelete(c) && (
+                <button onClick={() => confirm('Delete this comment and its replies?') && onDelete(c.id)} className="hover:text-stop" aria-label="Delete comment">
+                  <Trash2 className="size-3.5" />
+                </button>
+              )}
+            </span>
           </div>
         </div>
       </div>
@@ -667,7 +984,7 @@ function CommentItem({
   );
 }
 
-function DecisionNote({ decision, people }: { decision: NonNullable<import('@/lib/nodd/types').Version['decision']>; people: import('@/lib/nodd/types').Person[] }) {
+function DecisionNote({ decision, people }: { decision: NonNullable<import('@/lib/nodd/types').Version['decision']>; people: Person[] }) {
   const tone =
     decision.kind === 'approved' ? 'bg-go text-white' : decision.kind === 'changes' ? 'bg-coral text-white' : 'bg-stop text-white';
   const word = decision.kind === 'approved' ? 'Approved' : decision.kind === 'changes' ? 'Changes asked' : 'Rejected';
@@ -677,6 +994,15 @@ function DecisionNote({ decision, people }: { decision: NonNullable<import('@/li
       <p className="text-xs opacity-85">
         by {personName(people, decision.by)} · {new Date(decision.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
       </p>
+      {!!decision.reasons?.length && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {decision.reasons.map((r) => (
+            <span key={r} className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-bold">
+              {r}
+            </span>
+          ))}
+        </div>
+      )}
       {decision.note && <p className="mt-1.5 text-sm">“{decision.note}”</p>}
     </div>
   );
@@ -693,36 +1019,82 @@ function DecisionDialog({
   version: number;
   openFixes: number;
   onClose: () => void;
-  onConfirm: (note?: string) => void;
+  onConfirm: (note: string | undefined, reasons: string[]) => Promise<void>;
 }) {
   const [note, setNote] = useState('');
+  const [reasons, setReasons] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
   const copy = {
     approved: { title: `Approve V${version}?`, btn: 'Approve', v: 'go' as const, ph: 'Optional: “Go live on Friday”' },
-    changes: { title: `Send V${version} back for changes?`, btn: 'Send back', v: 'coral' as const, ph: 'Summary for the team (your pinned notes go along)' },
+    changes: { title: `Send V${version} back for changes?`, btn: 'Send back', v: 'coral' as const, ph: 'What should change? (your pinned notes go along)' },
     rejected: { title: `Reject V${version}?`, btn: 'Reject', v: 'ink' as const, ph: 'Why? This helps the team restart in the right direction.' },
   };
   if (!kind) return null;
   const c = copy[kind];
+  const needsReason = kind !== 'approved';
+  const ready = !needsReason || reasons.length > 0 || note.trim().length > 0;
+
+  const close = () => {
+    setNote('');
+    setReasons([]);
+    setErr('');
+    onClose();
+  };
+
   return (
-    <Modal open onClose={onClose} title={c.title}>
+    <Modal open onClose={close} title={c.title}>
       {kind === 'approved' && openFixes > 0 && (
         <p className="mb-3 rounded-xl bg-amber/15 px-3 py-2 text-sm text-[#8a5a00]">
           {openFixes} change request{openFixes > 1 ? 's are' : ' is'} still open on this version.
         </p>
       )}
+      {kind === 'approved' && <p className="mb-3 text-sm text-mute">Once approved, this version is locked. Changes need a new round.</p>}
+      {needsReason && (
+        <div className="mb-3">
+          <p className="mb-1.5 text-xs font-semibold text-ink-2">What’s the reason? Pick one or more, or write it below.</p>
+          <div className="flex flex-wrap gap-1.5">
+            {REASONS.map((r) => {
+              const on = reasons.includes(r);
+              return (
+                <button
+                  type="button"
+                  key={r}
+                  onClick={() => setReasons(on ? reasons.filter((x) => x !== r) : [...reasons, r])}
+                  className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${on ? 'border-ink bg-ink text-paper' : 'border-line hover:border-ink/40'}`}
+                >
+                  {r}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <textarea className={inputCls} rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder={c.ph} autoFocus />
-      <div className="mt-4 flex justify-end gap-2">
-        <Btn variant="ghost" onClick={onClose}>
+      {err && <p className="mt-2 text-sm font-medium text-stop">{err}</p>}
+      <div className="mt-4 flex items-center justify-end gap-2">
+        {needsReason && !ready && <span className="mr-auto text-xs text-mute">A reason is required.</span>}
+        <Btn variant="ghost" onClick={close}>
           Cancel
         </Btn>
         <Btn
           variant={c.v}
-          onClick={() => {
-            onConfirm(note.trim() || undefined);
-            setNote('');
+          disabled={!ready || busy}
+          onClick={async () => {
+            setBusy(true);
+            setErr('');
+            try {
+              await onConfirm(note.trim() || undefined, reasons);
+              setNote('');
+              setReasons([]);
+            } catch (x) {
+              setErr((x as Error).message);
+            } finally {
+              setBusy(false);
+            }
           }}
         >
-          {c.btn}
+          {busy ? 'Saving…' : c.btn}
         </Btn>
       </div>
     </Modal>

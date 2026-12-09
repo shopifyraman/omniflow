@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { getSession } from '@/lib/auth';
 import { BrandModel, WorkspaceModel } from '@/models';
-import type { Asset, Brand, Comment, FeedEvent, Person } from './types';
+import type { Asset, Brand, Brief, Comment, FeedEvent, Person } from './types';
 import { can, canSeeBrand, isClientRole, isMemberRole, visibleBrandIds, type Action, type MemberRole } from './roles';
 
 const MEMBER_COLORS = ['#7C3AED', '#059669', '#D97706', '#0891B2', '#BE123C', '#4F46E5', '#C2410C', '#2563EB'];
@@ -101,16 +101,48 @@ export function serializePerson(m: any): Person {
     brandIds,
     clientId: isClientRole(access) ? brandIds[0] : undefined,
     title: m.title ?? '',
+    skills: m.skills ?? '',
     color: m.color ?? '#7C3AED',
   };
 }
 
-export function serializeBrand(b: any): Brand {
+/** `forClient` hides the agency's internal notes. */
+export function serializeBrand(b: any, forClient = false): Brand {
   return {
     id: String(b._id),
     name: b.name,
     color: b.color,
     tagline: b.tagline ?? '',
+    contactName: b.contactName ?? '',
+    contactEmail: b.contactEmail ?? '',
+    phone: b.phone ?? '',
+    website: b.website ?? '',
+    socials: b.socials ?? '',
+    platforms: (b.platforms ?? []).map(String),
+    guidelines: b.guidelines ?? '',
+    notes: forClient ? '' : (b.notes ?? ''),
+    managerId: b.managerId ?? '',
+    status: b.status ?? 'active',
+    createdAt: new Date(b.createdAt ?? Date.now()).toISOString(),
+  };
+}
+
+export function serializeBrief(b: any): Brief {
+  return {
+    id: String(b._id),
+    brandId: String(b.brandId),
+    title: b.title,
+    details: b.details ?? '',
+    format: b.format ?? 'Post',
+    channel: b.channel ?? 'Instagram',
+    due: b.due ?? '',
+    references: b.references ?? '',
+    createdBy: String(b.createdBy),
+    createdByName: b.createdByName ?? '',
+    assigneeId: b.assigneeId ?? '',
+    status: b.status ?? 'open',
+    assetId: b.assetId ?? '',
+    createdAt: new Date(b.createdAt).toISOString(),
   };
 }
 
@@ -125,6 +157,8 @@ export function serializeAsset(a: any): Asset {
     status: a.status,
     due: a.due ?? '',
     ownerId: String(a.ownerId ?? ''),
+    assigneeId: String(a.assigneeId || a.ownerId || ''),
+    briefId: a.briefId || undefined,
     shareToken: a.shareToken ?? undefined,
     createdAt: new Date(a.createdAt).toISOString(),
     updatedAt: new Date(a.updatedAt).toISOString(),
@@ -146,6 +180,7 @@ export function serializeAsset(a: any): Asset {
               by: v.decision.byUserId ? String(v.decision.byUserId) : `guest:${v.decision.by}`,
               at: new Date(v.decision.at).toISOString(),
               note: v.decision.note ?? undefined,
+              reasons: (v.decision.reasons ?? []).map(String),
             }
           : undefined,
       })),
@@ -165,6 +200,12 @@ export function serializeComment(c: any): Comment {
     parentId: c.parentId ? String(c.parentId) : undefined,
     isFix: Boolean(c.isFix),
     done: Boolean(c.done),
+    doneInVersion: c.doneInVersion ?? undefined,
+    internal: Boolean(c.internal),
+    onCaption: Boolean(c.onCaption),
+    mentions: (c.mentions ?? []).map(String),
+    reactions: (c.reactions ?? []).map((r: any) => ({ emoji: r.emoji, by: r.by })),
+    edited: Boolean(c.editedAt),
   };
 }
 
