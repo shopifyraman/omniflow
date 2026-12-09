@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
-import { CircleCheck, CircleX, Eye, PenLine, X } from 'lucide-react';
+import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { CircleCheck, CircleX, Eye, EyeOff, PenLine, X } from 'lucide-react';
 import type { Status } from '@/lib/nodd/types';
 
 // ---------- avatar ----------
@@ -117,6 +117,24 @@ export function Modal({
 
 export const inputCls =
   'w-full rounded-xl border border-line bg-paper/60 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-mute/70 focus:border-ink/40 focus:bg-card';
+
+export function PasswordInput({ className = '', ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <input {...props} type={show ? 'text' : 'password'} className={`${inputCls} pr-10 ${className}`} />
+      <button
+        type="button"
+        onClick={() => setShow((v) => !v)}
+        className="absolute inset-y-0 right-0 flex items-center px-3 text-mute hover:text-ink"
+        aria-label={show ? 'Hide password' : 'Show password'}
+        title={show ? 'Hide password' : 'Show password'}
+      >
+        {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+      </button>
+    </div>
+  );
+}
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (

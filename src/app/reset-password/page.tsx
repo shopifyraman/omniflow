@@ -5,7 +5,7 @@ import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ArrowRight, CheckCircle2, KeyRound } from 'lucide-react';
 import { BrandLogo } from '@/components/nodd/Logo';
-import { Btn, Field, inputCls } from '@/components/nodd/ui';
+import { Btn, Field, PasswordInput } from '@/components/nodd/ui';
 
 function ResetForm() {
   const params = useSearchParams();
@@ -74,23 +74,19 @@ function ResetForm() {
 
       <div className="mt-6 space-y-4">
         <Field label="New password" hint="At least 6 characters.">
-          <input
-            type="password"
+          <PasswordInput
             required
             minLength={6}
             autoComplete="new-password"
-            className={inputCls}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
         </Field>
         <Field label="Confirm new password">
-          <input
-            type="password"
+          <PasswordInput
             required
             minLength={6}
             autoComplete="new-password"
-            className={inputCls}
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
           />

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, Briefcase, Building2, MailCheck, UsersRound } from 'lucide-react';
 import { useNodd, type LoginSide } from '@/lib/nodd/store';
 import { BrandLogo } from './Logo';
-import { Btn, Field, inputCls } from './ui';
+import { Btn, Field, PasswordInput, inputCls } from './ui';
 
 /** Login screen only: logo + the sign-in card (then team setup on first login). */
 export function Welcome() {
@@ -72,7 +72,12 @@ export function AuthForm({
         if (r.needsConfirm) setSent(true);
       }
     } catch (x) {
-      setErr((x as Error).message);
+      const msg = (x as Error).message;
+      if (mode === 'up' && /already exists/i.test(msg)) {
+        // the account is there: switch to sign in, keeping the email and password typed
+        setMode('in');
+        setErr('This email already has an account. Press Sign in. Forgot the password? Use “Forgot password?”.');
+      } else setErr(msg);
     } finally {
       setBusy(false);
     }
@@ -160,12 +165,10 @@ export function AuthForm({
         </Field>
         {mode !== 'forgot' && (
           <Field label="Password" hint={mode === 'up' ? 'At least 6 characters.' : undefined}>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={6}
               autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
-              className={inputCls}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />

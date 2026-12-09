@@ -8,7 +8,7 @@ import { ROLE_LABEL, can, isClientRole, type MemberRole } from '@/lib/nodd/roles
 import { useNodd } from '@/lib/nodd/store';
 import { Bell } from './Bell';
 import { BrandLogo, BrandMark } from './Logo';
-import { Avatar, Btn, Field, Splash, inputCls } from './ui';
+import { Avatar, Btn, Field, PasswordInput, Splash } from './ui';
 import { UploadDialog } from './UploadDialog';
 import { Welcome } from './Welcome';
 
@@ -241,32 +241,26 @@ function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
         ) : (
           <form onSubmit={submit} className="mt-4 space-y-4">
             <Field label="Current password" hint="Leave blank if you signed up with Google.">
-              <input
-                type="password"
+              <PasswordInput
                 autoComplete="current-password"
-                className={inputCls}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
               />
             </Field>
             <Field label="New password" hint="At least 6 characters.">
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={6}
                 autoComplete="new-password"
-                className={inputCls}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
               />
             </Field>
             <Field label="Confirm new password">
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={6}
                 autoComplete="new-password"
-                className={inputCls}
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
               />
